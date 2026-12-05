@@ -1,0 +1,17 @@
+# Acceptance Tests
+- [ ] Dashboard KPIs and charts use seeded data; demo banner always visible.
+- [ ] Create/search/filter/assign/reassign lead; duplicate warning; convert to linked student.
+- [ ] Student profile and application creation work.
+- [ ] Application status transitions; missing documents block Ready to Submit.
+- [ ] Create task, assign staff, update Kanban status, overdue highlighting.
+- [ ] Register visitor, notify selected staff in-app, update queue, convert to lead.
+- [ ] Attendance check-in/out requires explicit action.
+- [ ] Issue/return equipment.
+- [ ] Partial payment updates balance; demo receipt watermark.
+- [ ] Payroll is labeled illustrative.
+- [ ] WhatsApp preview renders variables and always says Preview only — Not Sent.
+- [ ] AI suggestions say Demo suggestion — Review before use and can create review task.
+- [ ] Notifications read/unread; reports and CSV export work.
+- [ ] localStorage persistence and confirmed reset.
+- [ ] Responsive desktop/tablet/mobile, keyboard accessible, no dead buttons.
+- [ ] No LMS routes, labels, entities, navigation or features.

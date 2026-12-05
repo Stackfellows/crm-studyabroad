@@ -1,0 +1,6 @@
+# AI Coding Agent Prompt
+Act as a senior product engineer. Read every numbered Markdown file before coding. Build a premium SaaS-style frontend demo for an Education Consultancy Management System. The uploaded quotation is the scope reference; remove LMS completely. Preserve CRM, student management, university directory, applications/visa, staff, task management, reception, attendance, equipment, finance, payroll, notifications and reporting. Include WhatsApp automation simulator and mock AI workflows.
+
+Use Next.js App Router, React, strict TypeScript, Tailwind, accessible component library, Lucide, React Hook Form/Zod, Recharts and Zustand/Context. Use feature-first folders, domain enums, repository interfaces and deterministic dummy data. Build responsive dashboards, tables, filters, drawers, dialogs, timelines, Kanban and useful empty/loading/error states.
+
+No live API calls. WhatsApp is preview-only and never sent. AI is local deterministic mock logic. No live Meta, Google, email, payment, university or visa integrations. Add persistent demo banner and reset data control. All controls must work. Keep LMS out of all code and UI. Run typecheck/lint/build and verify acceptance tests. Clearly document production migration; do not claim this frontend demo is production-ready.
