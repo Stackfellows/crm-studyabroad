@@ -1,10 +1,23 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import Link from "next/link";
 import { Wallet, CreditCard, Receipt, TrendingUp } from "lucide-react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+} from "recharts";
 import { useDemoStore } from "@/store/demo-store";
 import { KpiCard, PageHeader, StatusBadge } from "@/components/ui/primitives";
+
+const EXP_COLORS = ["#6258D9", "#168B79", "#D99A28", "#D95757", "#3B82F6"];
 
 export default function FinanceOverviewPage() {
   const store = useDemoStore();
@@ -12,6 +25,22 @@ export default function FinanceOverviewPage() {
   const totalCollected = store.feeAgreements.reduce((s, f) => s + f.paidAmount, 0);
   const totalOutstanding = totalContracted - totalCollected;
   const totalExpenses = store.expenses.reduce((s, e) => s + e.amount, 0);
+
+  const cashflowData = useMemo(
+    () => [
+      { label: "Contracted", amount: totalContracted },
+      { label: "Collected", amount: totalCollected },
+      { label: "Outstanding", amount: totalOutstanding },
+      { label: "Expenses", amount: totalExpenses },
+    ],
+    [totalContracted, totalCollected, totalOutstanding, totalExpenses]
+  );
+
+  const expenseBreakdown = useMemo(() => {
+    const map = new Map<string, number>();
+    store.expenses.forEach((e) => map.set(e.category, (map.get(e.category) ?? 0) + e.amount));
+    return Array.from(map.entries()).map(([name, value]) => ({ name, value }));
+  }, [store.expenses]);
 
   return (
     <div>
@@ -54,6 +83,63 @@ export default function FinanceOverviewPage() {
           icon={Receipt}
           tone="danger"
         />
+      </div>
+
+      <div className="mb-6 grid gap-5 lg:grid-cols-2">
+        <div className="rounded-xl border border-[#E8EAF1] bg-white p-5">
+          <h2 className="text-sm font-semibold text-[#182033]">Fee & Expense Summary (GBP)</h2>
+          <p className="mb-4 text-xs text-[#778096]">Contracted vs collected vs expenses</p>
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={cashflowData}>
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#778096" }} />
+                <YAxis tick={{ fontSize: 11, fill: "#778096" }} />
+                <Tooltip />
+                <Bar dataKey="amount" name="Amount (£)" fill="#6258D9" radius={[5, 5, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#E8EAF1] bg-white p-5">
+          <h2 className="text-sm font-semibold text-[#182033]">Expenses by Category</h2>
+          <p className="mb-4 text-xs text-[#778096]">Operational spend distribution</p>
+          <div className="grid items-center gap-4 sm:grid-cols-2">
+            <div className="h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={expenseBreakdown}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={40}
+                    outerRadius={72}
+                    paddingAngle={3}
+                  >
+                    {expenseBreakdown.map((_, idx) => (
+                      <Cell key={idx} fill={EXP_COLORS[idx % EXP_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="space-y-2">
+              {expenseBreakdown.map((item, idx) => (
+                <div key={item.name} className="flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: EXP_COLORS[idx % EXP_COLORS.length] }}
+                    />
+                    {item.name}
+                  </span>
+                  <span className="font-semibold tabular-nums">£{item.value.toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="rounded-xl border border-[#E8EAF1] bg-white p-5">

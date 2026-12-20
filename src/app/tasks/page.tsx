@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
-import { Plus, AlertCircle, MessageSquare } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Plus, AlertCircle, MessageSquare, Clock, Play, Square } from "lucide-react";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { useDemoStore } from "@/store/demo-store";
-import { Dialog, Drawer, PageHeader, StatusBadge } from "@/components/ui/primitives";
-import type { Priority, Task, TaskStatus } from "@/types/domain";
+import { Drawer, PageHeader, StatusBadge } from "@/components/ui/primitives";
+import { CreateTaskDialog } from "@/features/tasks/CreateTaskDialog";
+import type { TaskStatus } from "@/types/domain";
 
 const COLUMNS: TaskStatus[] = ["To Do", "In Progress", "Blocked", "Done"];
 
@@ -13,38 +15,62 @@ export default function TasksPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [commentInput, setCommentInput] = useState("");
-  const [form, setForm] = useState({
-    title: "",
-    description: "",
-    type: "Follow-up" as Task["type"],
-    priority: "High" as Priority,
-    assigneeId: "stf-4",
-    dueAt: "2026-12-07",
-  });
 
   const selectedTask = store.tasks.find((t) => t.id === selectedTaskId) ?? null;
+
+  const visibleTasks = useMemo(
+    () =>
+      store.activeBranchId === "all"
+        ? store.tasks
+        : store.tasks.filter((t) => t.branchId === store.activeBranchId),
+    [store.tasks, store.activeBranchId]
+  );
+
+  const timeByTypeData = useMemo(() => {
+    const map = new Map<string, number>();
+    visibleTasks.forEach((t) => map.set(t.type, (map.get(t.type) ?? 0) + (t.loggedMinutes ?? 0)));
+    return Array.from(map.entries()).map(([type, minutes]) => ({
+      type,
+      hours: Number((minutes / 60).toFixed(1)),
+    }));
+  }, [visibleTasks]);
+
+  const totalHours = (visibleTasks.reduce((sum, t) => sum + (t.loggedMinutes ?? 0), 0) / 60).toFixed(1);
 
   return (
     <div>
       <PageHeader
-        title="Staff Tasks (Kanban)"
-        subtitle="Track operational work across To Do, In Progress, Blocked, and Done"
+        title="Staff Tasks & Time Tracking"
+        subtitle={`Track priorities, Kanban states, and logged work-time (${totalHours} hrs total logged)`}
         breadcrumbs={["Operations", "Staff Tasks"]}
         actions={
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#6258D9] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#5248c7]"
-          >
+          <button type="button" onClick={() => setCreateOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#6258D9] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#5248c7]">
             <Plus className="h-4 w-4" />
             <span>New Task</span>
           </button>
         }
       />
 
+      <div className="mb-5 rounded-xl border border-[#E8EAF1] bg-white p-4">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-xs font-semibold text-[#182033]">Logged Work-Time by Category (Hours)</h2>
+          <span className="text-xs font-medium text-[#168B79] tabular-nums">Total: {totalHours} hrs</span>
+        </div>
+        <div className="h-40 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={timeByTypeData}>
+              <XAxis dataKey="type" tick={{ fontSize: 11, fill: "#778096" }} />
+              <YAxis tick={{ fontSize: 11, fill: "#778096" }} />
+              <Tooltip />
+              <Bar dataKey="hours" name="Hours Logged" fill="#6258D9" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {COLUMNS.map((col) => {
-          const items = store.tasks.filter((t) => t.status === col);
+          const items = visibleTasks.filter((t) => t.status === col);
           return (
             <div key={col} className="flex flex-col rounded-xl border border-[#E8EAF1] bg-[#F5F6FA]/70 p-3">
               <div className="mb-3 flex items-center justify-between px-1">
@@ -56,18 +82,9 @@ export default function TasksPage() {
                   const assignee = store.staff.find((s) => s.id === task.assigneeId);
                   const isOverdue = task.status !== "Done" && task.dueAt < "2026-12-05";
                   return (
-                    <div
-                      key={task.id}
-                      className={`rounded-xl border bg-white p-3 shadow-[0_1px_2px_rgba(24,32,51,0.03)] ${
-                        isOverdue ? "border-[#D95757]/50" : "border-[#E8EAF1]"
-                      }`}
-                    >
+                    <div key={task.id} className={`rounded-xl border bg-white p-3 shadow-[0_1px_2px_rgba(24,32,51,0.03)] ${isOverdue ? "border-[#D95757]/50" : "border-[#E8EAF1]"}`}>
                       <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedTaskId(task.id)}
-                          className="text-left text-xs font-semibold text-[#182033] hover:text-[#6258D9]"
-                        >
+                        <button type="button" onClick={() => setSelectedTaskId(task.id)} className="text-left text-xs font-semibold text-[#182033] hover:text-[#6258D9]">
                           {task.title}
                         </button>
                         <StatusBadge label={task.priority} />
@@ -80,22 +97,22 @@ export default function TasksPage() {
                         </span>
                       </div>
                       <div className="mt-2.5 flex items-center justify-between border-t border-[#E8EAF1] pt-2">
-                        <span className="inline-flex items-center gap-1 text-[11px] text-[#778096]">
-                          <MessageSquare className="h-3 w-3" />
-                          {task.comments.length}
-                        </span>
-                        <select
-                          value={task.status}
-                          aria-label={`Move ${task.title}`}
-                          onChange={(e) => store.moveTaskStatus(task.id, e.target.value as TaskStatus)}
-                          className="rounded border border-[#E8EAF1] bg-[#F5F6FA] px-1.5 py-0.5 text-[11px]"
-                        >
-                          {COLUMNS.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 text-[11px] text-[#778096] tabular-nums">
+                            <Clock className="h-3 w-3 text-[#6258D9]" />
+                            {task.loggedMinutes ?? 0}m
+                          </span>
+                          <button type="button" onClick={() => store.toggleTaskTimer(task.id)} className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium ${task.timerRunningSince ? "bg-[#D95757]/15 text-[#D95757]" : "bg-[#168B79]/10 text-[#168B79]"}`}>
+                            {task.timerRunningSince ? (<><Square className="h-2.5 w-2.5" /> Stop</>) : (<><Play className="h-2.5 w-2.5" /> Start</>)}
+                          </button>
+                          <button type="button" onClick={() => store.logTaskTime(task.id, 15)} className="rounded bg-[#F5F6FA] px-1.5 py-0.5 text-[10px] font-medium text-[#182033] hover:bg-[#E8EAF1]">+15m</button>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-0.5 text-[11px] text-[#778096]"><MessageSquare className="h-3 w-3" />{task.comments.length}</span>
+                          <select value={task.status} aria-label={`Move ${task.title}`} onChange={(e) => store.moveTaskStatus(task.id, e.target.value as TaskStatus)} className="rounded border border-[#E8EAF1] bg-[#F5F6FA] px-1.5 py-0.5 text-[11px]">
+                            {COLUMNS.map((c) => (<option key={c} value={c}>{c}</option>))}
+                          </select>
+                        </div>
                       </div>
                     </div>
                   );
@@ -106,36 +123,15 @@ export default function TasksPage() {
         })}
       </div>
 
-      <Drawer
-        open={Boolean(selectedTask)}
-        onClose={() => setSelectedTaskId(null)}
-        title={selectedTask?.title ?? "Task"}
-        subtitle={selectedTask ? `${selectedTask.type} · Due ${selectedTask.dueAt}` : undefined}
-      >
+      <Drawer open={Boolean(selectedTask)} onClose={() => setSelectedTaskId(null)} title={selectedTask?.title ?? "Task"} subtitle={selectedTask ? `${selectedTask.type} · Due ${selectedTask.dueAt}` : undefined}>
         {selectedTask && (
           <div className="space-y-4 text-xs">
-            <p className="rounded-lg border border-[#E8EAF1] bg-[#F5F6FA] p-3 text-[#182033]">
-              {selectedTask.description}
-            </p>
+            <p className="rounded-lg border border-[#E8EAF1] bg-[#F5F6FA] p-3 text-[#182033]">{selectedTask.description}</p>
             <div>
               <h3 className="mb-2 font-semibold text-[#182033]">Comments</h3>
               <div className="flex gap-2">
-                <input
-                  value={commentInput}
-                  onChange={(e) => setCommentInput(e.target.value)}
-                  placeholder="Write a comment..."
-                  className="flex-1 rounded-lg border border-[#E8EAF1] px-3 py-2"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    store.addTaskComment(selectedTask.id, commentInput);
-                    setCommentInput("");
-                  }}
-                  className="rounded-lg bg-[#6258D9] px-3 py-2 font-medium text-white"
-                >
-                  Post
-                </button>
+                <input value={commentInput} onChange={(e) => setCommentInput(e.target.value)} placeholder="Write a comment..." className="flex-1 rounded-lg border border-[#E8EAF1] px-3 py-2" />
+                <button type="button" onClick={() => { store.addTaskComment(selectedTask.id, commentInput); setCommentInput(""); }} className="rounded-lg bg-[#6258D9] px-3 py-2 font-medium text-white">Post</button>
               </div>
               <div className="mt-3 space-y-2">
                 {selectedTask.comments.map((c) => {
@@ -153,74 +149,7 @@ export default function TasksPage() {
         )}
       </Drawer>
 
-      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} title="Create Staff Task">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!form.title.trim()) return;
-            store.createTask(form);
-            setCreateOpen(false);
-            setForm({ ...form, title: "", description: "" });
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div>
-            <label className="mb-1 block font-medium">Title *</label>
-            <input
-              required
-              value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block font-medium">Description</label>
-            <textarea
-              rows={2}
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block font-medium">Assignee</label>
-              <select
-                value={form.assigneeId}
-                onChange={(e) => setForm({ ...form, assigneeId: e.target.value })}
-                className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2"
-              >
-                {store.staff.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.fullName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block font-medium">Due Date</label>
-              <input
-                type="date"
-                value={form.dueAt}
-                onChange={(e) => setForm({ ...form, dueAt: e.target.value })}
-                className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2"
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setCreateOpen(false)}
-              className="rounded-lg border border-[#E8EAF1] px-3.5 py-2"
-            >
-              Cancel
-            </button>
-            <button type="submit" className="rounded-lg bg-[#6258D9] px-4 py-2 font-medium text-white">
-              Create Task
-            </button>
-          </div>
-        </form>
-      </Dialog>
+      <CreateTaskDialog open={createOpen} onClose={() => setCreateOpen(false)} />
     </div>
   );
 }

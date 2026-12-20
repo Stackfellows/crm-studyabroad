@@ -3,109 +3,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  LayoutDashboard,
-  Users,
-  UserCheck,
-  GraduationCap,
-  FileText,
-  Building2,
-  Stamp,
-  CheckSquare,
-  DoorOpen,
-  Briefcase,
-  Clock,
-  Laptop,
-  Wallet,
-  Receipt,
-  CreditCard,
-  Banknote,
-  MessageSquare,
-  Bell,
-  BarChart3,
-  Activity,
-  Settings,
-  Search,
-  RotateCcw,
-  Menu,
-  X,
-  LogIn,
-  ChevronDown,
-} from "lucide-react";
+import { Bell, Search, RotateCcw, Menu, X, LogIn, ChevronDown, GitBranch } from "lucide-react";
 import { useDemoStore } from "@/store/demo-store";
 import { ROLES, ROLE_LIST } from "@/lib/roles";
 import { ConfirmDialog, ToastRegion } from "@/components/ui/primitives";
+import { NAV_GROUPS } from "./nav-config";
 import type { RoleId } from "@/types/domain";
-
-interface NavGroup {
-  label: string;
-  items: { href: string; label: string; icon: React.ComponentType<{ className?: string }> }[];
-}
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    label: "Overview",
-    items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }],
-  },
-  {
-    label: "CRM",
-    items: [
-      { href: "/leads", label: "Leads", icon: Users },
-      { href: "/referrals", label: "Referrals", icon: UserCheck },
-      { href: "/students", label: "Students", icon: GraduationCap },
-    ],
-  },
-  {
-    label: "Admissions",
-    items: [
-      { href: "/applications", label: "Applications", icon: FileText },
-      { href: "/universities", label: "Universities", icon: Building2 },
-      { href: "/visa-cases", label: "Visa Cases", icon: Stamp },
-    ],
-  },
-  {
-    label: "Operations",
-    items: [
-      { href: "/tasks", label: "Staff Tasks", icon: CheckSquare },
-      { href: "/reception", label: "Reception", icon: DoorOpen },
-      { href: "/staff", label: "Staff & Teams", icon: Briefcase },
-      { href: "/attendance", label: "Attendance", icon: Clock },
-      { href: "/equipment", label: "Equipment", icon: Laptop },
-    ],
-  },
-  {
-    label: "Finance",
-    items: [
-      { href: "/finance/overview", label: "Finance Overview", icon: Wallet },
-      { href: "/finance/fees", label: "Fee Ledger", icon: CreditCard },
-      { href: "/finance/expenses", label: "Expenses", icon: Receipt },
-      { href: "/payroll", label: "Payroll Preview", icon: Banknote },
-    ],
-  },
-  {
-    label: "Communication",
-    items: [
-      { href: "/communications/whatsapp", label: "WhatsApp Preview", icon: MessageSquare },
-      { href: "/notifications", label: "Notifications", icon: Bell },
-    ],
-  },
-  {
-    label: "Insights",
-    items: [
-      { href: "/reports", label: "Reports", icon: BarChart3 },
-      { href: "/activity", label: "Activity Log", icon: Activity },
-    ],
-  },
-  {
-    label: "Settings",
-    items: [
-      { href: "/settings/organization", label: "Organization", icon: Settings },
-      { href: "/settings/users", label: "Users & Staff", icon: Users },
-      { href: "/settings/roles", label: "Roles & Access", icon: UserCheck },
-      { href: "/settings/integrations", label: "Integrations", icon: Building2 },
-    ],
-  },
-];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -138,12 +41,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .filter((s) => s.fullName.toLowerCase().includes(q) || s.studentCode.toLowerCase().includes(q))
       .slice(0, 3)
       .map((s) => ({ label: s.fullName, sub: `Student · ${s.studentCode}`, href: "/students" }));
-    const uniHits = store.universities
-      .filter((u) => u.name.toLowerCase().includes(q) || u.country.toLowerCase().includes(q))
+    const courseHits = store.lmsCourses
+      .filter((c) => c.title.toLowerCase().includes(q))
       .slice(0, 2)
-      .map((u) => ({ label: u.name, sub: `University · ${u.country}`, href: "/universities" }));
-    return [...leadHits, ...studentHits, ...uniHits];
-  }, [globalQuery, store.leads, store.students, store.universities]);
+      .map((c) => ({ label: c.title, sub: `LMS · ${c.category}`, href: `/lms/courses/${c.id}` }));
+    return [...leadHits, ...studentHits, ...courseHits];
+  }, [globalQuery, store.leads, store.students, store.lmsCourses]);
 
   if (pathname === "/login") {
     return (
@@ -167,7 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div>
             <div className="text-sm font-semibold leading-tight">EduPath CRM</div>
-            <div className="text-[11px] text-white/60">Consultancy SaaS Demo</div>
+            <div className="text-[11px] text-white/60">Enterprise SaaS Demo</div>
           </div>
         </Link>
         <button
@@ -189,16 +92,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const active = pathname === item.href || pathname.startsWith(item.href + "/");
+                const active =
+                  pathname === item.href ||
+                  (item.href !== "/lms" && pathname.startsWith(item.href + "/")) ||
+                  (item.href === "/lms" && pathname.startsWith("/lms/courses"));
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={() => setMobileOpen(false)}
                     className={`flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition-colors ${
-                      active
-                        ? "bg-[#6258D9] text-white"
-                        : "text-white/75 hover:bg-white/8 hover:text-white"
+                      active ? "bg-[#6258D9] text-white" : "text-white/75 hover:bg-white/8 hover:text-white"
                     }`}
                   >
                     <span className="flex items-center gap-2.5">
@@ -232,34 +136,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#F5F6FA] text-[#182033]">
-      {/* Persistent Demo Banner */}
       <div className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#171A2B] px-4 py-1.5 text-xs text-white">
         <div className="flex items-center gap-2 font-medium">
           <span className="inline-block h-2 w-2 rounded-full bg-[#168B79]" />
           <span>DEMO ENVIRONMENT · SAMPLE DATA ONLY</span>
           <span className="hidden text-white/60 sm:inline">
-            · WhatsApp Preview Only · AI Suggestions Require Human Review
+            · Multi-Branch SaaS · Protected LMS · AI Review Required
           </span>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setResetOpen(true)}
-            className="inline-flex items-center gap-1 rounded border border-white/20 bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-white/20"
-          >
-            <RotateCcw className="h-3 w-3" />
-            <span>Reset Demo</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setResetOpen(true)}
+          className="inline-flex items-center gap-1 rounded border border-white/20 bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-white/20"
+        >
+          <RotateCcw className="h-3 w-3" />
+          <span>Reset Demo</span>
+        </button>
       </div>
 
       <div className="flex">
-        {/* Desktop Sidebar */}
         <aside className="sticky top-[31px] hidden h-[calc(100vh-31px)] w-60 shrink-0 lg:block">
           {sidebarContent}
         </aside>
 
-        {/* Mobile Sidebar Drawer */}
         {mobileOpen && (
           <div className="fixed inset-0 z-50 flex lg:hidden">
             <div className="w-64 shrink-0">{sidebarContent}</div>
@@ -267,9 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {/* Main Column */}
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Topbar */}
           <header className="sticky top-[31px] z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[#E8EAF1] bg-white px-4 py-2.5 sm:px-6">
             <div className="flex items-center gap-3">
               <button
@@ -287,7 +184,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   type="search"
                   value={globalQuery}
                   onChange={(e) => setGlobalQuery(e.target.value)}
-                  placeholder="Search leads, students, universities..."
+                  placeholder="Search leads, students, courses..."
                   aria-label="Global search"
                   className="w-full rounded-lg border border-[#E8EAF1] bg-[#F5F6FA] py-1.5 pr-3 pl-8 text-xs text-[#182033] placeholder-[#778096] focus:border-[#6258D9] focus:bg-white focus:outline-none"
                 />
@@ -312,13 +209,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="relative flex items-center gap-1.5">
-                <label htmlFor="role-switcher" className="sr-only">
-                  Active Demo Role
-                </label>
+            <div className="flex items-center gap-2.5">
+              <div className="relative hidden items-center gap-1.5 sm:flex">
+                <GitBranch className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#6258D9]" />
                 <select
-                  id="role-switcher"
+                  aria-label="Active Branch"
+                  value={store.activeBranchId}
+                  onChange={(e) => store.setActiveBranch(e.target.value)}
+                  className="appearance-none rounded-lg border border-[#E8EAF1] bg-[#F5F6FA] py-1.5 pr-7 pl-7 text-xs font-medium text-[#182033] focus:border-[#6258D9] focus:outline-none"
+                >
+                  <option value="all">All Branches (Central)</option>
+                  {store.branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.code} · {b.city}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-[#778096]" />
+              </div>
+
+              <div className="relative flex items-center gap-1.5">
+                <select
+                  aria-label="Active Demo Role"
                   value={store.currentRoleId}
                   onChange={(e) => {
                     const nextRole = e.target.value as RoleId;
