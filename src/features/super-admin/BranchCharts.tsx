@@ -48,8 +48,8 @@ export function BranchCharts({
               <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#778096" }} />
               <YAxis tick={{ fontSize: 11, fill: "#778096" }} />
               <Tooltip />
-              <Bar dataKey="revenue" name="Revenue (£)" fill="#168B79" radius={[5, 5, 0, 0]} />
-              <Bar dataKey="target" name="Target (£)" fill="#6258D9" radius={[5, 5, 0, 0]} />
+              <Bar dataKey="revenue" name="Revenue (PKR)" fill="#168B79" radius={[5, 5, 0, 0]} />
+              <Bar dataKey="target" name="Target (PKR)" fill="#6258D9" radius={[5, 5, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

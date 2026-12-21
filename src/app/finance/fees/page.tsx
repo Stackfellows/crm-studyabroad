@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Receipt, AlertCircle } from "lucide-react";
 import { useDemoStore } from "@/store/demo-store";
+import { formatMoney } from "@/lib/format";
 import { Dialog, Drawer, PageHeader, StatusBadge } from "@/components/ui/primitives";
 import type { Payment } from "@/types/domain";
 
@@ -68,12 +69,12 @@ export default function FeeLedgerPage() {
                       <div className="text-[11px] font-normal text-[#778096]">{stu?.studentCode}</div>
                     </td>
                     <td className="px-4 py-3">{agr.packageName}</td>
-                    <td className="px-4 py-3 tabular-nums">£{agr.totalAmount.toLocaleString()}</td>
+                    <td className="px-4 py-3 tabular-nums">{formatMoney(agr.totalAmount, agr.currency)}</td>
                     <td className="px-4 py-3 tabular-nums text-[#168B79]">
-                      £{agr.paidAmount.toLocaleString()}
+                      {formatMoney(agr.paidAmount, agr.currency)}
                     </td>
                     <td className="px-4 py-3 font-semibold tabular-nums">
-                      £{balance.toLocaleString()}
+                      {formatMoney(balance, agr.currency)}
                     </td>
                     <td className="px-4 py-3">
                       <button
@@ -103,16 +104,16 @@ export default function FeeLedgerPage() {
             <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E8EAF1] bg-[#F5F6FA] p-3">
               <div>
                 <span className="text-[#778096]">Total</span>
-                <p className="font-semibold tabular-nums">£{selectedAgr.totalAmount}</p>
+                <p className="font-semibold tabular-nums">{formatMoney(selectedAgr.totalAmount, selectedAgr.currency)}</p>
               </div>
               <div>
                 <span className="text-[#778096]">Paid</span>
-                <p className="font-semibold tabular-nums text-[#168B79]">£{selectedAgr.paidAmount}</p>
+                <p className="font-semibold tabular-nums text-[#168B79]">{formatMoney(selectedAgr.paidAmount, selectedAgr.currency)}</p>
               </div>
               <div>
                 <span className="text-[#778096]">Remaining</span>
                 <p className="font-semibold tabular-nums text-[#D95757]">
-                  £{selectedAgr.totalAmount - selectedAgr.paidAmount}
+                  {formatMoney(selectedAgr.totalAmount - selectedAgr.paidAmount, selectedAgr.currency)}
                 </p>
               </div>
             </div>
@@ -129,7 +130,7 @@ export default function FeeLedgerPage() {
                     <div className="mt-1.5 flex items-center justify-between text-[#778096]">
                       <span>Due {inst.dueDate}</span>
                       <span className="tabular-nums">
-                        Paid £{inst.paidAmount} / £{inst.amount}
+                        Paid {formatMoney(inst.paidAmount, selectedAgr.currency)} / {formatMoney(inst.amount, selectedAgr.currency)}
                       </span>
                     </div>
                     {rem > 0 && (
@@ -142,7 +143,7 @@ export default function FeeLedgerPage() {
                         }}
                         className="mt-2.5 rounded-lg bg-[#6258D9] px-3 py-1.5 font-medium text-white hover:bg-[#5248c7]"
                       >
-                        Record Payment (Max £{rem})
+                        Record Payment (Max {formatMoney(rem, selectedAgr.currency)})
                       </button>
                     )}
                   </div>
@@ -162,7 +163,7 @@ export default function FeeLedgerPage() {
             </div>
           )}
           <div>
-            <label className="mb-1 block font-medium">Amount (GBP)</label>
+            <label className="mb-1 block font-medium">Amount ({selectedAgr?.currency ?? store.organization.currency})</label>
             <input
               type="number"
               min="1"
@@ -223,7 +224,7 @@ export default function FeeLedgerPage() {
                 <strong>Receipt Ref:</strong> {receipt.reference}
               </p>
               <p>
-                <strong>Amount Recorded:</strong> £{receipt.amount.toLocaleString()} ({receipt.method})
+                <strong>Amount Recorded:</strong> {formatMoney(receipt.amount, store.organization.currency)} ({receipt.method})
               </p>
               <p>
                 <strong>Date:</strong> {receipt.paidAt.slice(0, 10)}

@@ -15,6 +15,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import { useDemoStore } from "@/store/demo-store";
+import { formatMoney } from "@/lib/format";
 import { generateDeterministicAIInsights } from "@/lib/ai-mock";
 import { AIInsightCard, KpiCard, PageHeader, StatusBadge } from "@/components/ui/primitives";
 import { DashboardCharts } from "@/features/dashboard/DashboardCharts";
@@ -79,7 +80,7 @@ export default function DashboardPage() {
         <KpiCard label="Active Students" value={store.students.length} hint={`${store.visaCases.length} active visa cases`} icon={GraduationCap} tone="teal" />
         <KpiCard label="Applications & Offers" value={`${store.applications.length} / ${offersCount}`} hint="Total applications / Offers" icon={Award} tone="accent" />
         <KpiCard label="Overdue Tasks" value={overdueTasks} hint={`${store.tasks.filter((t) => t.status !== "Done").length} open tasks`} icon={AlertCircle} tone="danger" />
-        <KpiCard label="Outstanding Fees" value={`£${outstandingFees.toLocaleString()}`} hint="Across 12 fee agreements" icon={Wallet} tone="amber" />
+        <KpiCard label="Outstanding Fees" value={formatMoney(outstandingFees, store.organization.currency)} hint="Across 12 fee agreements" icon={Wallet} tone="amber" />
         <KpiCard label="Reception Queue" value={activeVisitors} hint="Waiting or in meeting now" icon={DoorOpen} tone="teal" />
         <KpiCard label="Partner Universities" value={store.universities.length} hint="Demo directory records" icon={FileText} tone="neutral" />
         <KpiCard label="LMS Courses" value={store.lmsCourses.length} hint="Protected videos & quizzes" icon={BookOpen} tone="neutral" />

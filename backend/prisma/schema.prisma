@@ -12,7 +12,7 @@ model Organization {
   name            String
   code            String   @unique
   timezone        String   @default("Europe/London")
-  currency        String   @default("GBP")
+  currency        String   @default("PKR")
   locale          String   @default("en-GB")
   tagline         String   @default("")
   whatsappPreview       Boolean  @default(false)
@@ -60,7 +60,7 @@ model Branch {
   adminId        String
   status         String   @default("Active")
   timezone       String   @default("Europe/London")
-  currency       String   @default("GBP")
+  currency       String   @default("PKR")
   monthlyTarget  Int      @default(0)
   monthlyRevenue Int      @default(0)
   createdAt      DateTime @default(now())
@@ -407,7 +407,7 @@ model FeeAgreement {
   packageName    String
   totalAmount    Int
   paidAmount     Int      @default(0)
-  currency       String   @default("GBP")
+  currency       String   @default("PKR")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

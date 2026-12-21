@@ -104,7 +104,7 @@ export default function ExpensesPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-medium">Amount (GBP)</label>
+              <label className="mb-1 block font-medium">Amount ({store.organization.currency})</label>
               <input
                 type="number"
                 min="1"

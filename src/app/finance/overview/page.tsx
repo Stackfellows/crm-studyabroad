@@ -100,14 +100,14 @@ export default function FinanceOverviewPage() {
         <div className="mb-6 grid gap-4 sm:grid-cols-2">
           <KpiCard
             label="Cash in Hand Balance"
-            value={`£${cashSummary.cashBalance.toLocaleString()}`}
+            value={formatMoney(cashSummary.cashBalance, store.organization.currency)}
             hint="Cash fee collections"
             icon={Wallet}
             tone="teal"
           />
           <KpiCard
             label="Bank Balance (Net of Expenses)"
-            value={`£${cashSummary.bankBalance.toLocaleString()}`}
+            value={formatMoney(cashSummary.bankBalance, store.organization.currency)}
             hint="Bank/Card/Cheque inflows minus expenses"
             icon={Landmark}
             tone="accent"
@@ -117,7 +117,7 @@ export default function FinanceOverviewPage() {
 
       <div className="mb-6 grid gap-5 lg:grid-cols-2">
         <div className="rounded-xl border border-[#E8EAF1] bg-white p-5">
-          <h2 className="text-sm font-semibold text-[#182033]">Fee & Expense Summary (GBP)</h2>
+          <h2 className="text-sm font-semibold text-[#182033]">Fee & Expense Summary ({store.organization.currency})</h2>
           <p className="mb-4 text-xs text-[#778096]">Contracted vs collected vs expenses</p>
           <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -125,7 +125,7 @@ export default function FinanceOverviewPage() {
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#778096" }} />
                 <YAxis tick={{ fontSize: 11, fill: "#778096" }} />
                 <Tooltip />
-                <Bar dataKey="amount" name="Amount (£)" fill="#6258D9" radius={[5, 5, 0, 0]} />
+                <Bar dataKey="amount" name={`Amount (${store.organization.currency})`} fill="#6258D9" radius={[5, 5, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -164,7 +164,7 @@ export default function FinanceOverviewPage() {
                     />
                     {item.name}
                   </span>
-                  <span className="font-semibold tabular-nums">£{item.value.toLocaleString()}</span>
+                  <span className="font-semibold tabular-nums">{formatMoney(item.value, store.organization.currency)}</span>
                 </div>
               ))}
             </div>
@@ -196,7 +196,7 @@ export default function FinanceOverviewPage() {
                       <StatusBadge label={p.method} />
                     </td>
                     <td className="px-4 py-2.5 font-semibold tabular-nums text-[#168B79]">
-                      £{p.amount.toLocaleString()}
+                      {formatMoney(p.amount, store.organization.currency)}
                     </td>
                     <td className="px-4 py-2.5 tabular-nums text-[#778096]">
                       {p.paidAt.slice(0, 10)}

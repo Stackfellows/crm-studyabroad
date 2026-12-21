@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { Download } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { useDemoStore } from "@/store/demo-store";
+import { formatMoney } from "@/lib/format";
 import { PageHeader } from "@/components/ui/primitives";
 
 export default function ReportsPage() {
@@ -103,14 +104,13 @@ export default function ReportsPage() {
             <div className="flex justify-between border-b border-[#E8EAF1] pb-2">
               <span className="text-[#778096]">Fee Collection Progress</span>
               <span className="font-semibold tabular-nums text-[#168B79]">
-                £{store.feeAgreements.reduce((s, f) => s + f.paidAmount, 0).toLocaleString()} / £
-                {store.feeAgreements.reduce((s, f) => s + f.totalAmount, 0).toLocaleString()}
+                {formatMoney(store.feeAgreements.reduce((s, f) => s + f.paidAmount, 0), store.organization.currency)} / {formatMoney(store.feeAgreements.reduce((s, f) => s + f.totalAmount, 0), store.organization.currency)}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-[#778096]">Total Recorded Expenses</span>
               <span className="font-semibold tabular-nums text-[#D95757]">
-                £{store.expenses.reduce((s, e) => s + e.amount, 0).toLocaleString()}
+                {formatMoney(store.expenses.reduce((s, e) => s + e.amount, 0), store.organization.currency)}
               </span>
             </div>
           </div>

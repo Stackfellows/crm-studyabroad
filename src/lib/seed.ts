@@ -30,7 +30,7 @@ export function createSeedState(): DemoState {
       name: "EduPath Global Consultancy (Demo)",
       code: "EDUPATH-DEMO",
       timezone: "Europe/London",
-      currency: "GBP",
+      currency: "PKR",
       locale: "en-GB",
       tagline: "Multi-Branch Admissions, Operations & Lightweight LMS",
       featureFlags: {

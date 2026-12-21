@@ -12,8 +12,8 @@ export function CreateBranchDialog({ open, onClose }: { open: boolean; onClose: 
     city: "",
     country: "United Kingdom",
     adminId: "stf-2",
-    timezone: "Europe/London",
-    currency: "GBP",
+    timezone: "Asia/Karachi",
+    currency: "PKR",
     monthlyTarget: 18000,
   });
 
@@ -88,7 +88,7 @@ export function CreateBranchDialog({ open, onClose }: { open: boolean; onClose: 
             </select>
           </div>
           <div>
-            <label className="mb-1 block font-medium">Monthly Target (£)</label>
+            <label className="mb-1 block font-medium">Monthly Target (PKR)</label>
             <input
               type="number"
               min="1000"

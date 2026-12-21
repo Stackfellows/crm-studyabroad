@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Calculator, Download, Info } from "lucide-react";
 import { apiJson, IS_API_MODE } from "@/lib/api-client";
 import { useDemoStore } from "@/store/demo-store";
+import { formatMoney } from "@/lib/format";
 import { PageHeader, StatusBadge } from "@/components/ui/primitives";
 
 export default function PayrollPage() {
@@ -76,16 +77,16 @@ export default function PayrollPage() {
                       {stf?.fullName}
                       <div className="text-[11px] font-normal text-[#778096]">{row.month}</div>
                     </td>
-                    <td className="px-4 py-3 tabular-nums">£{row.baseSalary.toLocaleString()}</td>
-                    <td className="px-4 py-3 tabular-nums">£{row.allowances.toLocaleString()}</td>
+                    <td className="px-4 py-3 tabular-nums">{formatMoney(row.baseSalary, store.organization.currency)}</td>
+                    <td className="px-4 py-3 tabular-nums">{formatMoney(row.allowances, store.organization.currency)}</td>
                     <td className="px-4 py-3 tabular-nums text-[#168B79]">
-                      +£{(row.bonus + row.commission).toLocaleString()}
+                      +{formatMoney(row.bonus + row.commission, store.organization.currency)}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-[#D95757]">
-                      -£{(row.deductions + row.advance).toLocaleString()}
+                      -{formatMoney(row.deductions + row.advance, store.organization.currency)}
                     </td>
                     <td className="px-4 py-3 font-bold tabular-nums text-[#182033]">
-                      £{row.netPreview.toLocaleString()}
+                      {formatMoney(row.netPreview, store.organization.currency)}
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge label={row.status} />

@@ -39,7 +39,7 @@ export async function seedDatabase(client: PrismaClient = prisma) {
       name: "EduPath Global Consultancy",
       code: "EDUPATH-GLB",
       timezone: "Europe/London",
-      currency: "GBP",
+      currency: "PKR",
       locale: "en-GB",
       tagline: "International Student Admissions & Visa Management",
       whatsappPreview: false,
@@ -50,10 +50,10 @@ export async function seedDatabase(client: PrismaClient = prisma) {
   });
 
   const branches = [
-    { id: "br-london", organizationId: ORG_ID, name: "London HQ (Main Campus)", code: "LDN-01", city: "London", country: "United Kingdom", adminId: "stf-1", status: "Active", timezone: "Europe/London", currency: "GBP", monthlyTarget: 28000, monthlyRevenue: 24600 },
-    { id: "br-manchester", organizationId: ORG_ID, name: "Manchester North Hub", code: "MCR-02", city: "Manchester", country: "United Kingdom", adminId: "stf-2", status: "Active", timezone: "Europe/London", currency: "GBP", monthlyTarget: 18000, monthlyRevenue: 16200 },
-    { id: "br-lahore", organizationId: ORG_ID, name: "Lahore Gulberg Office", code: "LHE-03", city: "Lahore", country: "Pakistan", adminId: "stf-4", status: "Active", timezone: "Asia/Karachi", currency: "GBP", monthlyTarget: 22000, monthlyRevenue: 19400 },
-    { id: "br-dubai", organizationId: ORG_ID, name: "Dubai Knowledge Park", code: "DXB-04", city: "Dubai", country: "UAE", adminId: "stf-5", status: "Setup", timezone: "Asia/Dubai", currency: "GBP", monthlyTarget: 15000, monthlyRevenue: 8900 },
+    { id: "br-london", organizationId: ORG_ID, name: "London HQ (Main Campus)", code: "LDN-01", city: "London", country: "United Kingdom", adminId: "stf-1", status: "Active", timezone: "Europe/London", currency: "PKR", monthlyTarget: 28000, monthlyRevenue: 24600 },
+    { id: "br-manchester", organizationId: ORG_ID, name: "Manchester North Hub", code: "MCR-02", city: "Manchester", country: "United Kingdom", adminId: "stf-2", status: "Active", timezone: "Europe/London", currency: "PKR", monthlyTarget: 18000, monthlyRevenue: 16200 },
+    { id: "br-lahore", organizationId: ORG_ID, name: "Lahore Gulberg Office", code: "LHE-03", city: "Lahore", country: "Pakistan", adminId: "stf-4", status: "Active", timezone: "Asia/Karachi", currency: "PKR", monthlyTarget: 22000, monthlyRevenue: 19400 },
+    { id: "br-dubai", organizationId: ORG_ID, name: "Dubai Knowledge Park", code: "DXB-04", city: "Dubai", country: "UAE", adminId: "stf-5", status: "Setup", timezone: "Asia/Dubai", currency: "PKR", monthlyTarget: 15000, monthlyRevenue: 8900 },
   ];
 
   for (const b of branches) {
@@ -415,7 +415,7 @@ export async function seedDatabase(client: PrismaClient = prisma) {
         packageName: `${stu.destinationCountry} Full Admissions & Visa Package`,
         totalAmount: total,
         paidAmount: inst1Paid + inst2Paid + inst3Paid,
-        currency: "GBP",
+        currency: "PKR",
         installments: {
           create: [
             { id: inst1, title: "Registration & Profile Setup", dueDate: isoDayOffset(-40), amount: 600, paidAmount: inst1Paid, status: "Paid" },

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Building2, GitBranch, Plus, Shield, Users, Wallet, Lock, Settings } from "lucide-react";
 import { useDemoStore } from "@/store/demo-store";
+import { formatMoney } from "@/lib/format";
 import { KpiCard, PageHeader } from "@/components/ui/primitives";
 import { BranchCharts } from "@/features/super-admin/BranchCharts";
 import { CreateBranchDialog } from "@/features/super-admin/CreateBranchDialog";
@@ -45,7 +46,7 @@ export default function SuperAdminPage() {
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard label="Total Branches" value={store.branches.length} hint={`${activeBranches} active · Multi-tenant isolated`} icon={GitBranch} tone="accent" />
-        <KpiCard label="Network Monthly Revenue" value={`£${totalRevenue.toLocaleString()}`} hint="Aggregated across all branches" icon={Wallet} tone="teal" />
+        <KpiCard label="Network Monthly Revenue" value={formatMoney(totalRevenue, store.organization.currency)} hint="Aggregated across all branches" icon={Wallet} tone="teal" />
         <KpiCard label="Total Staff Accounts" value={store.staff.length} hint="Scoped by branch & RBAC role" icon={Users} tone="neutral" />
         <KpiCard
           label="Active Tenant Scope"
@@ -111,8 +112,8 @@ export default function SuperAdminPage() {
                     </select>
                   </td>
                   <td className="px-4 py-3 tabular-nums">
-                    <span className="font-semibold text-[#168B79]">£{br.monthlyRevenue.toLocaleString()}</span>{" "}
-                    <span className="text-[#778096]">/ £{br.monthlyTarget.toLocaleString()}</span>
+                    <span className="font-semibold text-[#168B79]">{formatMoney(br.monthlyRevenue, br.currency || store.organization.currency)}</span>{" "}
+                    <span className="text-[#778096]">/ {formatMoney(br.monthlyTarget, br.currency || store.organization.currency)}</span>
                   </td>
                   <td className="px-4 py-3">
                     <select

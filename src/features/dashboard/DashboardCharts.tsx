@@ -126,8 +126,8 @@ export function DashboardCharts() {
                 <XAxis dataKey="code" tick={{ fontSize: 11, fill: "#778096" }} />
                 <YAxis tick={{ fontSize: 11, fill: "#778096" }} />
                 <Tooltip />
-                <Bar dataKey="revenue" name="Revenue (£)" fill="#168B79" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="target" name="Target (£)" fill="#6258D9" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="revenue" name="Revenue (PKR)" fill="#168B79" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="target" name="Target (PKR)" fill="#6258D9" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

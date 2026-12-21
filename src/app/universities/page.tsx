@@ -17,7 +17,8 @@ export default function UniversitiesPage() {
     city: "",
     programsText: "MSc Data Science, MBA",
     intakeNotes: "Sep & Jan intakes.",
-    tuitionRange: "£16,000 – £22,000 / yr",
+    currency: "GBP",
+    tuitionRange: "16,000 – 22,000 / yr",
     partnerTier: "Direct Partner" as "Direct Partner" | "Standard" | "Featured Demo",
   });
 
@@ -32,6 +33,9 @@ export default function UniversitiesPage() {
     }
     setSaving(true);
     try {
+      const rawRange = form.tuitionRange.trim();
+      const hasCurrency = /^(PKR|GBP|USD|EUR|AED|AUD|CAD|£|\$|€)/i.test(rawRange);
+      const formattedRange = hasCurrency ? rawRange : `${form.currency} ${rawRange}`;
       await apiJson("/api/v1/universities", {
         method: "POST",
         body: JSON.stringify({
@@ -40,7 +44,7 @@ export default function UniversitiesPage() {
           city: form.city,
           programs: form.programsText.split(",").map((p) => p.trim()).filter(Boolean),
           intakeNotes: form.intakeNotes,
-          tuitionRange: form.tuitionRange,
+          tuitionRange: formattedRange,
           partnerTier: form.partnerTier,
         }),
       });
@@ -143,7 +147,23 @@ export default function UniversitiesPage() {
             <label className="mb-1 block font-medium">Programs (comma-separated)</label>
             <input required value={form.programsText} onChange={(e) => setForm({ ...form, programsText: e.target.value })} className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2" />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block font-medium">Currency</label>
+              <select
+                value={form.currency}
+                onChange={(e) => setForm({ ...form, currency: e.target.value })}
+                className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2"
+              >
+                <option value="GBP">GBP (£)</option>
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="AUD">AUD (A$)</option>
+                <option value="CAD">CAD (C$)</option>
+                <option value="AED">AED</option>
+                <option value="PKR">PKR</option>
+              </select>
+            </div>
             <div>
               <label className="mb-1 block font-medium">Tuition Range</label>
               <input required value={form.tuitionRange} onChange={(e) => setForm({ ...form, tuitionRange: e.target.value })} className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2" />

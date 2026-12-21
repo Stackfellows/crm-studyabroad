@@ -50,6 +50,7 @@ export default function OrganizationSettingsPage() {
                 onChange={(e) => setCurrency(e.target.value)}
                 className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2"
               >
+                <option value="PKR">PKR (PKR)</option>
                 <option value="GBP">GBP (£)</option>
                 <option value="USD">USD ($)</option>
                 <option value="EUR">EUR (€)</option>

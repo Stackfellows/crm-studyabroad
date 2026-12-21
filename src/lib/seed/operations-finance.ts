@@ -123,7 +123,7 @@ export const seedFeeAgreements: FeeAgreement[] = seedStudents.map((stu, idx) => 
     packageName: `${stu.destinationCountry} Full Admissions & Visa Package`,
     totalAmount: total,
     paidAmount: inst1Paid + inst2Paid + inst3Paid,
-    currency: "GBP",
+    currency: "PKR",
     createdAt: "2026-10-20T10:00:00Z",
     installments: [
       { id: `inst-${num}-1`, title: "Registration & Profile Setup", dueDate: "2026-10-25", amount: 600, paidAmount: inst1Paid, status: "Paid" },

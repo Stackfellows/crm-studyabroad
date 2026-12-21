@@ -26,7 +26,7 @@ export default function WhatsAppPreviewPage() {
       .replace("{{program}}", "MSc Data Science")
       .replace("{{university}}", "Northbridge Metropolitan University")
       .replace("{{status}}", "Under Review")
-      .replace("{{amount}}", "£600");
+      .replace("{{amount}}", "PKR 60,000");
   }, [tpl, lead, store.staff]);
 
   return (
