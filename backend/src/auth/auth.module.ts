@@ -50,7 +50,7 @@ const studentRegisterSchema = z.object({
 });
 
 const studentVerifySchema = z.object({
-  token: z.string().min(10),
+  token: z.string().min(5),
   password: z.string().min(6),
 });
 
