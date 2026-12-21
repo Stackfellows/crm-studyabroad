@@ -1,23 +1,76 @@
 "use client";
 
 import React, { useState } from "react";
-import { Building2, MapPin } from "lucide-react";
+import { Plus } from "lucide-react";
+import { IS_API_MODE, apiJson } from "@/lib/api-client";
 import { useDemoStore } from "@/store/demo-store";
-import { PageHeader, StatusBadge } from "@/components/ui/primitives";
+import { Dialog, PageHeader, StatusBadge } from "@/components/ui/primitives";
 
 export default function UniversitiesPage() {
   const store = useDemoStore();
   const [country, setCountry] = useState("All");
-  const countries = ["All", ...Array.from(new Set(store.universities.map((u) => u.country)))];
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    name: "",
+    country: "United Kingdom",
+    city: "",
+    programsText: "MSc Data Science, MBA",
+    intakeNotes: "Sep & Jan intakes.",
+    tuitionRange: "£16,000 – £22,000 / yr",
+    partnerTier: "Direct Partner" as "Direct Partner" | "Standard" | "Featured Demo",
+  });
 
-  const list = store.universities.filter((u) => country === "All" || u.country === country);
+  const countries = ["All", ...Array.from(new Set(store.universities.map((u) => u.country)))];
+  const filtered = store.universities.filter((u) => country === "All" || u.country === country);
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!IS_API_MODE) {
+      store.pushToast("Adding universities requires API mode", "info");
+      return;
+    }
+    setSaving(true);
+    try {
+      await apiJson("/api/v1/universities", {
+        method: "POST",
+        body: JSON.stringify({
+          name: form.name,
+          country: form.country,
+          city: form.city,
+          programs: form.programsText.split(",").map((p) => p.trim()).filter(Boolean),
+          intakeNotes: form.intakeNotes,
+          tuitionRange: form.tuitionRange,
+          partnerTier: form.partnerTier,
+        }),
+      });
+      await store.refreshFromServer(store.activeBranchId);
+      store.pushToast(`Added ${form.name}`, "success");
+      setOpen(false);
+      setForm({ ...form, name: "", city: "" });
+    } catch (err) {
+      store.pushToast((err as Error).message, "error");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <div>
       <PageHeader
-        title="University Directory (Demo)"
-        subtitle="Fictional partner directory for demo workflows — not live verified admission data"
+        title="Partner Universities Directory"
+        subtitle="Manage partner institutions, programs, intake notes, and tuition ranges"
         breadcrumbs={["Admissions", "Universities"]}
+        actions={
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#6258D9] px-3 py-2 text-xs font-medium text-white hover:bg-[#5146c4]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add University</span>
+          </button>
+        }
       />
 
       <div className="mb-4 flex flex-wrap gap-2">
@@ -26,8 +79,10 @@ export default function UniversitiesPage() {
             key={c}
             type="button"
             onClick={() => setCountry(c)}
-            className={`rounded-full px-3 py-1 text-xs font-medium ${
-              country === c ? "bg-[#6258D9] text-white" : "border border-[#E8EAF1] bg-white text-[#778096]"
+            className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+              country === c
+                ? "border-[#6258D9] bg-[#6258D9] text-white"
+                : "border-[#E8EAF1] bg-white text-[#182033] hover:bg-[#F5F6FA]"
             }`}
           >
             {c}
@@ -35,42 +90,85 @@ export default function UniversitiesPage() {
         ))}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {list.map((uni) => (
-          <div key={uni.id} className="rounded-xl border border-[#E8EAF1] bg-white p-5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#6258D9]/10 text-[#6258D9]">
-                  <Building2 className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-[#182033]">{uni.name}</h3>
-                  <p className="flex items-center gap-1 text-xs text-[#778096]">
-                    <MapPin className="h-3 w-3" />
-                    {uni.city}, {uni.country}
-                  </p>
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {filtered.map((uni) => (
+          <div key={uni.id} className="flex flex-col justify-between rounded-xl border border-[#E8EAF1] bg-white p-5">
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="text-sm font-semibold text-[#182033]">{uni.name}</h3>
+                <StatusBadge label={uni.partnerTier} />
+              </div>
+              <p className="mt-1 text-xs text-[#778096]">
+                {uni.city}, {uni.country}
+              </p>
+              <div className="mt-3">
+                <p className="mb-1 text-[11px] font-semibold text-[#778096]">Programs</p>
+                <div className="flex flex-wrap gap-1">
+                  {uni.programs.map((p) => (
+                    <span key={p} className="rounded bg-[#F5F6FA] px-2 py-0.5 text-[11px] text-[#182033]">
+                      {p}
+                    </span>
+                  ))}
                 </div>
               </div>
-              <StatusBadge label={uni.partnerTier} />
             </div>
-
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {uni.programs.map((p) => (
-                <span key={p} className="rounded-md bg-[#F5F6FA] px-2 py-1 text-[11px] font-medium text-[#182033]">
-                  {p}
-                </span>
-              ))}
-            </div>
-
-            <div className="mt-3 border-t border-[#E8EAF1] pt-3 text-xs text-[#778096]">
-              <p>
-                <strong className="text-[#182033]">Tuition (Demo):</strong> {uni.tuitionRange}
-              </p>
-              <p className="mt-1">{uni.intakeNotes}</p>
+            <div className="mt-4 space-y-1 border-t border-[#E8EAF1] pt-3 text-xs">
+              <div className="flex justify-between">
+                <span className="text-[#778096]">Tuition Range</span>
+                <span className="font-medium text-[#182033]">{uni.tuitionRange}</span>
+              </div>
+              <p className="text-[11px] text-[#778096]">{uni.intakeNotes}</p>
             </div>
           </div>
         ))}
       </div>
+
+      <Dialog open={open} onClose={() => setOpen(false)} title="Add Partner University">
+        <form onSubmit={(e) => void handleCreate(e)} className="space-y-3 text-xs">
+          <div>
+            <label className="mb-1 block font-medium">University Name</label>
+            <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2" />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block font-medium">Country</label>
+              <input required value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2" />
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">City</label>
+              <input required value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2" />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">Programs (comma-separated)</label>
+            <input required value={form.programsText} onChange={(e) => setForm({ ...form, programsText: e.target.value })} className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2" />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block font-medium">Tuition Range</label>
+              <input required value={form.tuitionRange} onChange={(e) => setForm({ ...form, tuitionRange: e.target.value })} className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2" />
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">Partner Tier</label>
+              <select value={form.partnerTier} onChange={(e) => setForm({ ...form, partnerTier: e.target.value as typeof form.partnerTier })} className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2">
+                <option value="Direct Partner">Direct Partner</option>
+                <option value="Standard">Standard</option>
+                <option value="Featured Demo">Featured Demo</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">Intake Notes</label>
+            <input required value={form.intakeNotes} onChange={(e) => setForm({ ...form, intakeNotes: e.target.value })} className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2" />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setOpen(false)} className="rounded-lg border border-[#E8EAF1] px-3 py-2">Cancel</button>
+            <button type="submit" disabled={saving} className="rounded-lg bg-[#6258D9] px-4 py-2 font-medium text-white disabled:opacity-60">
+              {saving ? "Adding..." : "Add University"}
+            </button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }

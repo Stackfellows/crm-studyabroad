@@ -1,3 +1,4 @@
+import { IS_API_MODE, apiJson } from "@/lib/api-client";
 import type { Branch, Expense, Payment } from "@/types/domain";
 import { uid, withPersist, type DemoStore, type GetSlice, type SetSlice } from "../types";
 
@@ -18,6 +19,19 @@ export function createFinanceSlice(
   | "updateBranchAdmin"
   | "updateBranchStatus"
 > {
+  const sync = (path: string, method: string, body?: unknown) => {
+    if (!IS_API_MODE) return;
+    void apiJson(path, {
+      method,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    })
+      .then(() => get().refreshFromServer(get().activeBranchId))
+      .catch((err) => {
+        get().pushToast((err as Error).message, "error");
+        void get().refreshFromServer(get().activeBranchId);
+      });
+  };
+
   return {
     recordPayment: (input) => {
       const state = get();
@@ -31,6 +45,7 @@ export function createFinanceSlice(
         return { ok: false, error: `Overpayment blocked: remaining balance is ${agr.currency} ${remaining}.` };
       }
 
+      const dayStamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
       const payment: Payment = {
         id: uid("pay"),
         organizationId: state.organization.id,
@@ -39,7 +54,9 @@ export function createFinanceSlice(
         installmentId: inst.id,
         amount: input.amount,
         method: input.method,
-        reference: `DEMO-RCPT-${Math.floor(10000 + Math.random() * 89999)}`,
+        reference: IS_API_MODE
+          ? `RCPT-${dayStamp}-${Math.floor(10000 + Math.random() * 89999)}`
+          : `DEMO-RCPT-${Math.floor(10000 + Math.random() * 89999)}`,
         paidAt: new Date().toISOString(),
         receivedById: state.currentUserId,
       };
@@ -59,6 +76,7 @@ export function createFinanceSlice(
           };
         }),
       }));
+      sync("/api/v1/finance/payments", "POST", input);
       return { ok: true, payment };
     },
 
@@ -76,6 +94,7 @@ export function createFinanceSlice(
       };
       withPersist(set, (s) => ({ expenses: [exp, ...s.expenses] }));
       get().pushToast("Expense recorded", "success");
+      sync("/api/v1/finance/expenses", "POST", { ...input, branchId: state.activeBranchId });
     },
 
     approvePayrollRow: (rowId) => {
@@ -83,8 +102,10 @@ export function createFinanceSlice(
         payroll: s.payroll.map((p) => (p.id === rowId ? { ...p, status: "Approved Preview" } : p)),
       }));
       get().pushToast("Payroll row marked Approved Preview", "success");
+      sync(`/api/v1/payroll/${rowId}/approve`, "POST");
     },
 
+    // WhatsApp intentionally remains frontend demo-only (excluded from backend)
     logWhatsAppPreview: (input) => {
       withPersist(set, (s) => ({
         automationLogs: [
@@ -102,31 +123,37 @@ export function createFinanceSlice(
           ...s.automationLogs,
         ],
       }));
-      get().pushToast("WhatsApp preview logged (Not Sent)", "info");
+      get().pushToast("WhatsApp preview logged (Not Sent — frontend demo only)", "info");
     },
 
     markNotificationRead: (id) => {
       withPersist(set, (s) => ({
         notifications: s.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
       }));
+      sync(`/api/v1/notifications/${id}/read`, "PATCH");
     },
 
     markAllNotificationsRead: () => {
       withPersist(set, (s) => ({ notifications: s.notifications.map((n) => ({ ...n, read: true })) }));
+      sync("/api/v1/notifications/read-all", "POST");
     },
 
     updateOrganization: (patch) => {
       withPersist(set, (s) => ({ organization: { ...s.organization, ...patch } }));
       get().pushToast("Organization settings updated", "success");
+      sync("/api/v1/org", "PATCH", patch);
     },
 
     setActiveBranch: (branchId) => {
       withPersist(set, () => ({ activeBranchId: branchId }));
-      const name =
+      const label =
         branchId === "all"
-          ? "All Branches (Central Oversight)"
+          ? "All Branches (Central View)"
           : get().branches.find((b) => b.id === branchId)?.name ?? branchId;
-      get().pushToast(`Switched tenant scope to ${name}`, "info");
+      get().pushToast(`Switched branch context to ${label}`, "info");
+      if (IS_API_MODE) {
+        void get().refreshFromServer(branchId);
+      }
     },
 
     createBranch: (input) => {
@@ -145,15 +172,17 @@ export function createFinanceSlice(
         monthlyTarget: input.monthlyTarget,
         monthlyRevenue: 0,
       };
-      withPersist(set, (s) => ({ branches: [newBranch, ...s.branches] }));
+      withPersist(set, (s) => ({ branches: [...s.branches, newBranch] }));
       get().pushToast(`Branch "${newBranch.name}" created`, "success");
+      sync("/api/v1/branches", "POST", input);
     },
 
     updateBranchAdmin: (branchId, adminId) => {
       withPersist(set, (s) => ({
         branches: s.branches.map((b) => (b.id === branchId ? { ...b, adminId } : b)),
       }));
-      get().pushToast("Branch administrator updated", "success");
+      get().pushToast("Branch admin updated", "success");
+      sync(`/api/v1/branches/${branchId}`, "PATCH", { adminId });
     },
 
     updateBranchStatus: (branchId, status) => {
@@ -161,6 +190,7 @@ export function createFinanceSlice(
         branches: s.branches.map((b) => (b.id === branchId ? { ...b, status } : b)),
       }));
       get().pushToast(`Branch status updated to ${status}`, "info");
+      sync(`/api/v1/branches/${branchId}`, "PATCH", { status });
     },
   };
 }

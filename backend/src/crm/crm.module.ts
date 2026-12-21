@@ -1,0 +1,342 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Module,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from "@nestjs/common";
+import { ApiTags } from "@nestjs/swagger";
+import { z } from "zod";
+import { PrismaService } from "../prisma/prisma.module";
+import { AuditService } from "../common/common.module";
+import {
+  AuthUser,
+  CurrentUser,
+  RequirePermissions,
+  branchWhere,
+  parseBody,
+  resolveWriteBranch,
+} from "../common/auth.utils";
+
+const createLeadSchema = z.object({
+  fullName: z.string().min(2),
+  phone: z.string().min(5),
+  email: z.string().email(),
+  source: z.enum(["Website", "Meta Ads", "Google Form", "Walk-in", "Referral"]),
+  referrerName: z.string().optional(),
+  destinationCountry: z.string().min(2),
+  studyLevel: z.enum(["Undergraduate", "Postgraduate", "Foundation", "Diploma"]),
+  intake: z.string().min(2),
+  priority: z.enum(["Low", "Medium", "High", "Urgent"]),
+  assignedToId: z.string().min(1),
+  followUpAt: z.string().min(4),
+  branchId: z.string().optional(),
+});
+
+const updateLeadSchema = z.object({
+  status: z.enum(["New", "Contacted", "Qualified", "Consultation Booked", "Documents Pending", "Converted", "Lost"]).optional(),
+  assignedToId: z.string().min(1).optional(),
+  followUpAt: z.string().optional(),
+  priority: z.enum(["Low", "Medium", "High", "Urgent"]).optional(),
+});
+
+const addNoteSchema = z.object({ content: z.string().min(1) });
+const docStatusSchema = z.object({ status: z.enum(["Missing", "Pending Review", "Verified"]) });
+
+const createUniSchema = z.object({
+  name: z.string().min(2),
+  country: z.string().min(2),
+  city: z.string().min(2),
+  programs: z.array(z.string().min(1)).min(1),
+  intakeNotes: z.string().min(2),
+  tuitionRange: z.string().min(2),
+  partnerTier: z.enum(["Direct Partner", "Standard", "Featured Demo"]).default("Standard"),
+});
+
+@ApiTags("crm")
+@Controller("api/v1")
+export class CrmController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  @Get("leads")
+  @RequirePermissions("crm", "leads_create", "reception")
+  listLeads(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
+    return this.prisma.lead.findMany({
+      where: branchWhere(user, branchId),
+      include: { notes: { orderBy: { createdAt: "desc" } } },
+      orderBy: { createdAt: "desc" },
+    });
+  }
+
+  @Post("leads")
+  @RequirePermissions("crm", "leads_create", "reception")
+  async createLead(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const data = parseBody(createLeadSchema, body);
+    const branchId = resolveWriteBranch(user, data.branchId);
+    const normalizedPhone = data.phone.replace(/\s+/g, "");
+
+    const existingLeads = await this.prisma.lead.findMany({
+      where: { organizationId: user.organizationId },
+      select: { id: true, fullName: true, phone: true, email: true },
+    });
+    const dup = existingLeads.find(
+      (l) =>
+        l.phone.replace(/\s+/g, "") === normalizedPhone ||
+        l.email.toLowerCase() === data.email.toLowerCase(),
+    );
+
+    const lead = await this.prisma.lead.create({
+      data: {
+        organizationId: user.organizationId,
+        branchId,
+        fullName: data.fullName,
+        phone: data.phone,
+        email: data.email.toLowerCase(),
+        source: data.source,
+        referrerName: data.referrerName,
+        destinationCountry: data.destinationCountry,
+        studyLevel: data.studyLevel,
+        intake: data.intake,
+        status: "New",
+        priority: data.priority,
+        assignedToId: data.assignedToId,
+        followUpAt: data.followUpAt,
+        notes: {
+          create: [{ authorId: user.staffId, content: `Lead created from ${data.source}.` }],
+        },
+      },
+      include: { notes: { orderBy: { createdAt: "desc" } } },
+    });
+
+    const assignee = await this.prisma.staffMember.findUnique({ where: { id: lead.assignedToId } });
+    await this.audit.notify({
+      organizationId: user.organizationId,
+      category: "Lead",
+      title: `New Lead: ${lead.fullName}`,
+      message: `Assigned to ${assignee?.fullName ?? "Staff"} (${lead.source}).`,
+      link: "/leads",
+    });
+    await this.audit.log({
+      organizationId: user.organizationId,
+      actorId: user.staffId,
+      action: "Created lead",
+      entityType: "Lead",
+      entityLabel: lead.fullName,
+      detail: `Source: ${lead.source} · ${lead.destinationCountry}`,
+    });
+
+    return {
+      ok: true,
+      lead,
+      leadId: lead.id,
+      duplicateWarning: dup
+        ? `Possible duplicate matches existing lead: ${dup.fullName} (${dup.phone})`
+        : undefined,
+    };
+  }
+
+  @Patch("leads/:id")
+  @RequirePermissions("crm")
+  async updateLead(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() body: unknown) {
+    const data = parseBody(updateLeadSchema, body);
+    const existing = await this.prisma.lead.findFirst({ where: { id, ...branchWhere(user) } });
+    if (!existing) throw new NotFoundException("Lead not found");
+
+    const updated = await this.prisma.lead.update({
+      where: { id },
+      data,
+      include: { notes: { orderBy: { createdAt: "desc" } } },
+    });
+    await this.audit.log({
+      organizationId: user.organizationId,
+      actorId: user.staffId,
+      action: data.status ? "Updated lead status" : "Updated lead",
+      entityType: "Lead",
+      entityLabel: updated.fullName,
+      detail: data.status ? `Status changed to ${data.status}` : JSON.stringify(data),
+    });
+    return updated;
+  }
+
+  @Post("leads/:id/notes")
+  @RequirePermissions("crm")
+  async addNote(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() body: unknown) {
+    const data = parseBody(addNoteSchema, body);
+    const existing = await this.prisma.lead.findFirst({ where: { id, ...branchWhere(user) } });
+    if (!existing) throw new NotFoundException("Lead not found");
+    return this.prisma.leadNote.create({
+      data: { leadId: id, authorId: user.staffId, content: data.content.trim() },
+    });
+  }
+
+  @Post("leads/:id/convert")
+  @RequirePermissions("crm")
+  async convertLead(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    const lead = await this.prisma.lead.findFirst({ where: { id, ...branchWhere(user) } });
+    if (!lead) throw new NotFoundException("Lead not found");
+    if (lead.convertedStudentId) {
+      const stu = await this.prisma.student.findUnique({
+        where: { id: lead.convertedStudentId },
+        include: { documents: true },
+      });
+      return { ok: true, studentId: lead.convertedStudentId, student: stu };
+    }
+
+    const count = await this.prisma.student.count({ where: { organizationId: user.organizationId } });
+    const year = new Date().getUTCFullYear();
+    const today = new Date().toISOString().slice(0, 10);
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const student = await tx.student.create({
+        data: {
+          organizationId: user.organizationId,
+          branchId: lead.branchId,
+          leadId: lead.id,
+          studentCode: `EDU-${year}-${String(101 + count).padStart(3, "0")}`,
+          fullName: lead.fullName,
+          phone: lead.phone,
+          email: lead.email,
+          destinationCountry: lead.destinationCountry,
+          studyLevel: lead.studyLevel,
+          academicBackground: "Converted from CRM Lead · Pending academic review",
+          counsellorId: lead.assignedToId,
+          officerId: "stf-5",
+          status: "Active",
+          documents: {
+            create: [
+              { name: "Passport Copy", required: true, status: "Missing", updatedAt: today },
+              { name: "Academic Transcripts", required: true, status: "Missing", updatedAt: today },
+              { name: "English Language Test (IELTS/PTE)", required: true, status: "Missing", updatedAt: today },
+              { name: "Statement of Purpose (SOP)", required: true, status: "Missing", updatedAt: today },
+            ],
+          },
+        },
+        include: { documents: true },
+      });
+
+      await tx.lead.update({
+        where: { id: lead.id },
+        data: { status: "Converted", convertedStudentId: student.id },
+      });
+
+      return student;
+    });
+
+    await this.audit.log({
+      organizationId: user.organizationId,
+      actorId: user.staffId,
+      action: "Converted lead to student",
+      entityType: "Student",
+      entityLabel: result.fullName,
+      detail: `Created ${result.studentCode} from ${lead.id}`,
+    });
+
+    return { ok: true, studentId: result.id, student: result };
+  }
+
+  @Get("students")
+  @RequirePermissions("students", "crm", "admissions", "finance")
+  listStudents(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
+    return this.prisma.student.findMany({
+      where: branchWhere(user, branchId),
+      include: { documents: true },
+      orderBy: { createdAt: "desc" },
+    });
+  }
+
+  @Patch("students/:id/documents/:docId")
+  @RequirePermissions("students", "crm", "admissions")
+  async updateDocument(
+    @CurrentUser() user: AuthUser,
+    @Param("id") studentId: string,
+    @Param("docId") docId: string,
+    @Body() body: unknown,
+  ) {
+    const data = parseBody(docStatusSchema, body);
+    const student = await this.prisma.student.findFirst({
+      where: { id: studentId, ...branchWhere(user) },
+      include: { documents: true },
+    });
+    if (!student) throw new NotFoundException("Student not found");
+    const doc = student.documents.find((d) => d.id === docId);
+    if (!doc) throw new NotFoundException("Document not found");
+
+    const today = new Date().toISOString().slice(0, 10);
+    await this.prisma.studentDocument.update({
+      where: { id: docId },
+      data: { status: data.status, updatedAt: today },
+    });
+
+    const refreshed = await this.prisma.student.findUnique({
+      where: { id: studentId },
+      include: { documents: true },
+    });
+    const missingNames = refreshed
+      ? refreshed.documents.filter((d) => d.required && d.status !== "Verified").map((d) => d.name)
+      : [];
+
+    await this.prisma.application.updateMany({
+      where: { studentId, organizationId: user.organizationId },
+      data: { missingDocuments: missingNames },
+    });
+
+    await this.audit.log({
+      organizationId: user.organizationId,
+      actorId: user.staffId,
+      action: "Verified student document",
+      entityType: "Student",
+      entityLabel: student.fullName,
+      detail: `${doc.name} → ${data.status}`,
+    });
+
+    return { student: refreshed, missingDocuments: missingNames };
+  }
+
+  @Get("universities")
+  listUniversities(@CurrentUser() user: AuthUser) {
+    return this.prisma.university.findMany({
+      where: { organizationId: user.organizationId },
+      orderBy: { name: "asc" },
+    });
+  }
+
+  @Post("universities")
+  @RequirePermissions("admissions", "super_admin")
+  async createUniversity(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const data = parseBody(createUniSchema, body);
+    const uni = await this.prisma.university.create({
+      data: { ...data, organizationId: user.organizationId },
+    });
+    await this.audit.log({
+      organizationId: user.organizationId,
+      actorId: user.staffId,
+      action: "Added university partner",
+      entityType: "University",
+      entityLabel: uni.name,
+      detail: `${uni.city}, ${uni.country}`,
+    });
+    return uni;
+  }
+
+  @Get("referrals")
+  @RequirePermissions("crm", "reports")
+  listReferrals(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
+    return this.prisma.lead.findMany({
+      where: { ...branchWhere(user, branchId), source: "Referral" },
+      orderBy: { createdAt: "desc" },
+    });
+  }
+}
+
+@Module({
+  controllers: [CrmController],
+})
+export class CrmModule {}

@@ -1,3 +1,4 @@
+import { IS_API_MODE, apiJson } from "@/lib/api-client";
 import type { Application, ApplicationStatus, Lead } from "@/types/domain";
 import { uid, withPersist, type DemoStore, type GetSlice, type SetSlice } from "../types";
 
@@ -16,6 +17,19 @@ export function createCrmSlice(
   | "transitionApplicationStatus"
   | "transitionVisaStage"
 > {
+  const sync = (path: string, method: string, body?: unknown) => {
+    if (!IS_API_MODE) return;
+    void apiJson(path, {
+      method,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    })
+      .then(() => get().refreshFromServer(get().activeBranchId))
+      .catch((err) => {
+        get().pushToast((err as Error).message, "error");
+        void get().refreshFromServer(get().activeBranchId);
+      });
+  };
+
   return {
     createLead: (input) => {
       const state = get();
@@ -80,6 +94,8 @@ export function createCrmSlice(
         ],
       }));
 
+      sync("/api/v1/leads", "POST", { ...input, branchId: state.activeBranchId });
+
       return {
         ok: true,
         leadId: newLead.id,
@@ -92,26 +108,15 @@ export function createCrmSlice(
     updateLeadStatus: (leadId, status) => {
       withPersist(set, (s) => ({
         leads: s.leads.map((l) => (l.id === leadId ? { ...l, status } : l)),
-        activity: [
-          {
-            id: uid("act"),
-            organizationId: s.organization.id,
-            actorId: s.currentUserId,
-            action: "Updated lead status",
-            entityType: "Lead",
-            entityLabel: s.leads.find((l) => l.id === leadId)?.fullName ?? leadId,
-            detail: `Status changed to ${status}`,
-            createdAt: new Date().toISOString(),
-          },
-          ...s.activity,
-        ],
       }));
+      sync(`/api/v1/leads/${leadId}`, "PATCH", { status });
     },
 
     assignLead: (leadId, staffId) => {
       withPersist(set, (s) => ({
         leads: s.leads.map((l) => (l.id === leadId ? { ...l, assignedToId: staffId } : l)),
       }));
+      sync(`/api/v1/leads/${leadId}`, "PATCH", { assignedToId: staffId });
     },
 
     addLeadNote: (leadId, content) => {
@@ -129,6 +134,7 @@ export function createCrmSlice(
             : l
         ),
       }));
+      sync(`/api/v1/leads/${leadId}/notes`, "POST", { content: content.trim() });
     },
 
     convertLeadToStudent: (leadId) => {
@@ -138,11 +144,13 @@ export function createCrmSlice(
       if (lead.convertedStudentId) return { ok: true, studentId: lead.convertedStudentId };
 
       const studentId = uid("stu");
+      const today = new Date().toISOString().slice(0, 10);
+      const year = new Date().getUTCFullYear();
       const newStudent = {
         id: studentId,
         organizationId: state.organization.id,
         leadId: lead.id,
-        studentCode: `EDU-2026-${String(100 + state.students.length + 1)}`,
+        studentCode: `EDU-${year}-${String(101 + state.students.length)}`,
         fullName: lead.fullName,
         phone: lead.phone,
         email: lead.email,
@@ -154,10 +162,10 @@ export function createCrmSlice(
         status: "Active" as const,
         createdAt: new Date().toISOString(),
         documents: [
-          { id: uid("doc"), name: "Passport Copy", required: true, status: "Missing" as const, updatedAt: "2026-12-05" },
-          { id: uid("doc"), name: "Academic Transcripts", required: true, status: "Missing" as const, updatedAt: "2026-12-05" },
-          { id: uid("doc"), name: "English Language Test (IELTS/PTE)", required: true, status: "Missing" as const, updatedAt: "2026-12-05" },
-          { id: uid("doc"), name: "Statement of Purpose (SOP)", required: true, status: "Missing" as const, updatedAt: "2026-12-05" },
+          { id: uid("doc"), name: "Passport Copy", required: true, status: "Missing" as const, updatedAt: today },
+          { id: uid("doc"), name: "Academic Transcripts", required: true, status: "Missing" as const, updatedAt: today },
+          { id: uid("doc"), name: "English Language Test (IELTS/PTE)", required: true, status: "Missing" as const, updatedAt: today },
+          { id: uid("doc"), name: "Statement of Purpose (SOP)", required: true, status: "Missing" as const, updatedAt: today },
         ],
       };
 
@@ -169,6 +177,7 @@ export function createCrmSlice(
       }));
 
       get().pushToast(`Converted ${lead.fullName} to Student ${newStudent.studentCode}`, "success");
+      sync(`/api/v1/leads/${leadId}/convert`, "POST");
       return { ok: true, studentId };
     },
 
@@ -195,6 +204,7 @@ export function createCrmSlice(
           ),
         };
       });
+      sync(`/api/v1/students/${studentId}/documents/${docId}`, "PATCH", { status });
     },
 
     createApplication: (input) => {
@@ -219,6 +229,7 @@ export function createCrmSlice(
       };
       withPersist(set, (s) => ({ applications: [newApp, ...s.applications] }));
       get().pushToast("Application created", "success");
+      sync("/api/v1/applications", "POST", input);
     },
 
     transitionApplicationStatus: (appId, nextStatus) => {
@@ -239,6 +250,7 @@ export function createCrmSlice(
           a.id === appId ? { ...a, status: nextStatus, updatedAt: new Date().toISOString() } : a
         ),
       }));
+      sync(`/api/v1/applications/${appId}/status`, "PATCH", { status: nextStatus });
       return { ok: true };
     },
 
@@ -249,6 +261,7 @@ export function createCrmSlice(
           v.id === visaId ? { ...v, stage: nextStage, lastNote: note.trim(), updatedAt: new Date().toISOString() } : v
         ),
       }));
+      sync(`/api/v1/visa-cases/${visaId}/stage`, "PATCH", { stage: nextStage, note: note.trim() });
       return { ok: true };
     },
   };

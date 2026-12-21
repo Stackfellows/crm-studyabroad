@@ -13,7 +13,7 @@ export function CreateTaskDialog({ open, onClose }: { open: boolean; onClose: ()
     type: "Follow-up" as Task["type"],
     priority: "High" as Priority,
     assigneeId: "stf-4",
-    dueAt: "2026-12-07",
+    dueAt: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
   });
 
   return (

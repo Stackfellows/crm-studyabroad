@@ -1,9 +1,10 @@
 "use client";
 
 import { create } from "zustand";
+import { IS_API_MODE, apiJson } from "@/lib/api-client";
 import { ROLES } from "@/lib/roles";
 import { createSeedState } from "@/lib/seed";
-import type { DemoState } from "@/types/domain";
+import type { DemoState, RoleId } from "@/types/domain";
 import { STORAGE_KEY, uid, withPersist, type DemoStore } from "./types";
 import { createCrmSlice } from "./slices/crm-slice";
 import { createOpsSlice } from "./slices/ops-slice";
@@ -25,14 +26,74 @@ function loadInitialState(): DemoState {
   }
 }
 
+type BootstrapResponse = DemoState & { canAccessAllBranches?: boolean };
+
 export const useDemoStore = create<DemoStore>((set, get) => ({
   ...createSeedState(),
   hydrated: false,
+  authenticated: !IS_API_MODE,
+  authChecked: !IS_API_MODE,
+  canAccessAllBranches: true,
   toasts: [],
+
+  refreshFromServer: async (branchId) => {
+    try {
+      const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
+      const data = await apiJson<BootstrapResponse>(`/api/v1/bootstrap${qs}`);
+      set({
+        ...data,
+        canAccessAllBranches: Boolean(data.canAccessAllBranches),
+        authenticated: true,
+        authChecked: true,
+        hydrated: true,
+      });
+      return true;
+    } catch {
+      set({ authenticated: false, authChecked: true, hydrated: true });
+      return false;
+    }
+  },
 
   hydrate: () => {
     if (get().hydrated) return;
-    set({ ...loadInitialState(), hydrated: true });
+    if (IS_API_MODE) {
+      void get().refreshFromServer();
+      return;
+    }
+    set({ ...loadInitialState(), hydrated: true, authenticated: true, authChecked: true });
+  },
+
+  loginWithPassword: async (email, password) => {
+    if (!IS_API_MODE) {
+      set({ authenticated: true, authChecked: true, hydrated: true });
+      return { ok: true, landingRoute: ROLES[get().currentRoleId].landingRoute };
+    }
+    try {
+      const res = await apiJson<{
+        role: { id: RoleId; landingRoute: string };
+        canAccessAllBranches: boolean;
+      }>("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      await get().refreshFromServer();
+      get().pushToast(`Signed in as ${res.role.id.replace(/_/g, " ")}`, "success");
+      return { ok: true, landingRoute: res.role.landingRoute };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  },
+
+  logout: async () => {
+    if (IS_API_MODE) {
+      try {
+        await apiJson("/api/v1/auth/logout", { method: "POST" });
+      } catch {
+        // ignore logout errors
+      }
+      set({ authenticated: false, authChecked: true });
+      get().pushToast("Signed out", "info");
+    }
   },
 
   pushToast: (title, tone = "info") => {
@@ -50,6 +111,11 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   },
 
   resetDemo: () => {
+    if (IS_API_MODE) {
+      void get().refreshFromServer(get().activeBranchId);
+      get().pushToast("Data refreshed from PostgreSQL database.", "info");
+      return;
+    }
     const fresh = createSeedState();
     if (typeof window !== "undefined") {
       try {
@@ -63,6 +129,27 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   },
 
   switchRole: (roleId) => {
+    if (IS_API_MODE) {
+      const role = ROLES[roleId];
+      const staffEmailMap: Record<RoleId, string> = {
+        super_admin: "nadia.vance@edupath.demo",
+        owner_admin: "nadia.vance@edupath.demo",
+        branch_admin: "tariq.m@edupath.demo",
+        manager: "tariq.m@edupath.demo",
+        receptionist: "clara.b@edupath.demo",
+        counsellor: "rohan.m@edupath.demo",
+        admissions_officer: "hannah.o@edupath.demo",
+        accountant: "david.c@edupath.demo",
+        hr_ops: "sana.q@edupath.demo",
+        staff: "lucas.m@edupath.demo",
+      };
+      void get()
+        .loginWithPassword(staffEmailMap[roleId], "Password123!")
+        .then((res) => {
+          if (!res.ok) get().pushToast(res.error ?? `Failed to switch to ${role.label}`, "error");
+        });
+      return;
+    }
     const role = ROLES[roleId];
     withPersist(set, (s) => ({
       currentRoleId: roleId,

@@ -3,12 +3,51 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Search, RotateCcw, Menu, X, LogIn, ChevronDown, GitBranch } from "lucide-react";
+import { Bell, Search, RotateCcw, Menu, X, LogOut, ChevronDown, GitBranch } from "lucide-react";
+import { IS_API_MODE } from "@/lib/api-client";
 import { useDemoStore } from "@/store/demo-store";
 import { ROLES, ROLE_LIST } from "@/lib/roles";
 import { ConfirmDialog, ToastRegion } from "@/components/ui/primitives";
 import { NAV_GROUPS } from "./nav-config";
 import type { RoleId } from "@/types/domain";
+
+const NAV_REQUIRED_PERMS: Record<string, string[]> = {
+  "/super-admin": ["super_admin", "branches"],
+  "/dashboard": ["all", "crm", "admissions", "operations", "finance", "reports"],
+  "/leads": ["crm", "leads_create", "reception"],
+  "/referrals": ["crm", "reports"],
+  "/students": ["students", "crm", "admissions", "finance"],
+  "/applications": ["admissions", "crm", "students"],
+  "/universities": [],
+  "/visa-cases": ["admissions", "students"],
+  "/lms": [],
+  "/lms/admin": ["lms_admin"],
+  "/tasks": [],
+  "/reception": ["reception", "crm", "operations"],
+  "/staff": [],
+  "/attendance": [],
+  "/equipment": ["operations"],
+  "/finance/overview": ["finance", "reports"],
+  "/finance/fees": ["finance", "reports"],
+  "/finance/expenses": ["finance", "reports"],
+  "/payroll": ["payroll", "finance", "reports"],
+  "/communications/whatsapp": ["crm", "all"],
+  "/notifications": [],
+  "/reports": ["reports", "finance", "operations", "crm"],
+  "/activity": ["all", "super_admin", "reports", "operations"],
+  "/settings/organization": ["super_admin"],
+  "/settings/users": ["super_admin", "operations"],
+  "/settings/roles": ["super_admin", "operations"],
+  "/settings/integrations": ["super_admin"],
+};
+
+function canSeeRoute(roleId: RoleId, href: string): boolean {
+  const perms = ROLES[roleId]?.permissions ?? [];
+  if (perms.includes("all")) return true;
+  const req = NAV_REQUIRED_PERMS[href];
+  if (!req || req.length === 0) return true;
+  return req.some((p) => perms.includes(p));
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -22,13 +61,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     store.hydrate();
   }, [store]);
 
+  useEffect(() => {
+    if (IS_API_MODE && store.authChecked && !store.authenticated && pathname !== "/login") {
+      router.replace("/login");
+    }
+  }, [store.authChecked, store.authenticated, pathname, router]);
+
   const unreadCount = useMemo(
     () => store.notifications.filter((n) => !n.read).length,
     [store.notifications]
   );
 
-  const activeRole = ROLES[store.currentRoleId];
+  const activeRole = ROLES[store.currentRoleId] ?? ROLES.staff;
   const activeUser = store.staff.find((s) => s.id === store.currentUserId) ?? store.staff[0];
+
+  const visibleGroups = useMemo(
+    () =>
+      NAV_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((i) => canSeeRoute(store.currentRoleId, i.href)),
+      })).filter((g) => g.items.length > 0),
+    [store.currentRoleId]
+  );
 
   const searchResults = useMemo(() => {
     const q = globalQuery.trim().toLowerCase();
@@ -52,12 +106,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <>
         <div className="sticky top-0 z-40 flex items-center justify-between bg-[#171A2B] px-4 py-1.5 text-xs font-medium text-white">
-          <span>DEMO ENVIRONMENT · SAMPLE DATA ONLY · NO LIVE INTEGRATIONS</span>
-          <span className="text-white/70">Fictional records only</span>
+          <span>
+            {IS_API_MODE ? "EDUPATH CRM · LIVE POSTGRESQL API" : "DEMO ENVIRONMENT · SAMPLE DATA ONLY"}
+          </span>
+          <span className="text-white/70">NestJS + Prisma + pg-boss</span>
         </div>
         {children}
         <ToastRegion toasts={store.toasts} onDismiss={store.dismissToast} />
       </>
+    );
+  }
+
+  if (IS_API_MODE && !store.authenticated) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F6FA] text-xs text-[#778096]">
+        {store.authChecked ? "Redirecting to sign in..." : "Connecting to EduPath API..."}
+      </div>
     );
   }
 
@@ -70,7 +134,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div>
             <div className="text-sm font-semibold leading-tight">EduPath CRM</div>
-            <div className="text-[11px] text-white/60">Enterprise SaaS Demo</div>
+            <div className="text-[11px] text-white/60">
+              {IS_API_MODE ? "Connected · Live DB" : "Enterprise SaaS Demo"}
+            </div>
           </div>
         </Link>
         <button
@@ -84,7 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Primary navigation">
-        {NAV_GROUPS.map((group) => (
+        {visibleGroups.map((group) => (
           <div key={group.label}>
             <p className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-wider text-white/45 uppercase">
               {group.label}
@@ -123,13 +189,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <div className="border-t border-white/10 p-3">
-        <Link
-          href="/login"
-          className="flex items-center gap-2 rounded-lg bg-white/8 px-3 py-2 text-xs font-medium text-white/85 hover:bg-white/12"
+        <button
+          type="button"
+          onClick={async () => {
+            await store.logout();
+            router.push("/login");
+          }}
+          className="flex w-full items-center gap-2 rounded-lg bg-white/8 px-3 py-2 text-xs font-medium text-white/85 hover:bg-white/12"
         >
-          <LogIn className="h-3.5 w-3.5" />
-          <span>Role Login Switcher</span>
-        </Link>
+          <LogOut className="h-3.5 w-3.5" />
+          <span>Sign Out / Switch User</span>
+        </button>
       </div>
     </div>
   );
@@ -139,18 +209,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#171A2B] px-4 py-1.5 text-xs text-white">
         <div className="flex items-center gap-2 font-medium">
           <span className="inline-block h-2 w-2 rounded-full bg-[#168B79]" />
-          <span>DEMO ENVIRONMENT · SAMPLE DATA ONLY</span>
+          <span>{IS_API_MODE ? "LIVE API · POSTGRESQL + PG-BOSS" : "DEMO ENVIRONMENT · SAMPLE DATA ONLY"}</span>
           <span className="hidden text-white/60 sm:inline">
-            · Multi-Branch SaaS · Protected LMS · AI Review Required
+            · Multi-Branch RBAC · LMS Included · WhatsApp Excluded
           </span>
         </div>
         <button
           type="button"
-          onClick={() => setResetOpen(true)}
+          onClick={() => (IS_API_MODE ? store.resetDemo() : setResetOpen(true))}
           className="inline-flex items-center gap-1 rounded border border-white/20 bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-white/20"
         >
           <RotateCcw className="h-3 w-3" />
-          <span>Reset Demo</span>
+          <span>{IS_API_MODE ? "Refresh" : "Reset Demo"}</span>
         </button>
       </div>
 
@@ -214,11 +284,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <GitBranch className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#6258D9]" />
                 <select
                   aria-label="Active Branch"
+                  disabled={!store.canAccessAllBranches}
                   value={store.activeBranchId}
                   onChange={(e) => store.setActiveBranch(e.target.value)}
-                  className="appearance-none rounded-lg border border-[#E8EAF1] bg-[#F5F6FA] py-1.5 pr-7 pl-7 text-xs font-medium text-[#182033] focus:border-[#6258D9] focus:outline-none"
+                  className="appearance-none rounded-lg border border-[#E8EAF1] bg-[#F5F6FA] py-1.5 pr-7 pl-7 text-xs font-medium text-[#182033] focus:border-[#6258D9] focus:outline-none disabled:opacity-70"
                 >
-                  <option value="all">All Branches (Central)</option>
+                  {store.canAccessAllBranches && <option value="all">All Branches (Central)</option>}
                   {store.branches.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.code} · {b.city}
@@ -228,25 +299,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-[#778096]" />
               </div>
 
-              <div className="relative flex items-center gap-1.5">
-                <select
-                  aria-label="Active Demo Role"
-                  value={store.currentRoleId}
-                  onChange={(e) => {
-                    const nextRole = e.target.value as RoleId;
-                    store.switchRole(nextRole);
-                    router.push(ROLES[nextRole].landingRoute);
-                  }}
-                  className="appearance-none rounded-lg border border-[#E8EAF1] bg-[#F5F6FA] py-1.5 pr-7 pl-2.5 text-xs font-medium text-[#182033] focus:border-[#6258D9] focus:outline-none"
-                >
-                  {ROLE_LIST.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      Role: {r.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-[#778096]" />
-              </div>
+              {!IS_API_MODE && (
+                <div className="relative flex items-center gap-1.5">
+                  <select
+                    aria-label="Active Demo Role"
+                    value={store.currentRoleId}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as RoleId;
+                      store.switchRole(nextRole);
+                      router.push(ROLES[nextRole].landingRoute);
+                    }}
+                    className="appearance-none rounded-lg border border-[#E8EAF1] bg-[#F5F6FA] py-1.5 pr-7 pl-2.5 text-xs font-medium text-[#182033] focus:border-[#6258D9] focus:outline-none"
+                  >
+                    {ROLE_LIST.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        Role: {r.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-[#778096]" />
+                </div>
+              )}
 
               <Link
                 href="/notifications"
@@ -263,7 +336,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               <div className="hidden items-center gap-2 border-l border-[#E8EAF1] pl-3 sm:flex">
                 <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#6258D9]/15 text-xs font-semibold text-[#6258D9]">
-                  {activeUser?.avatarInitials ?? "NV"}
+                  {activeUser?.avatarInitials ?? "EP"}
                 </div>
                 <div className="leading-tight">
                   <div className="text-xs font-semibold text-[#182033]">{activeUser?.fullName}</div>

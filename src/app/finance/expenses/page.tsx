@@ -13,7 +13,7 @@ export default function ExpensesPage() {
     title: "",
     category: "Marketing" as Expense["category"],
     amount: "250",
-    date: "2026-12-05",
+    date: new Date().toISOString().slice(0, 10),
   });
 
   return (
