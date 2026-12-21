@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   PlayCircle,
   FileText,
@@ -12,16 +12,25 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useDemoStore } from "@/store/demo-store";
+import { IS_API_MODE, apiJson } from "@/lib/api-client";
 import { Dialog, StatusBadge } from "@/components/ui/primitives";
 import { CourseQuizPanel } from "./CourseQuizPanel";
 import { getCourseProgressPercent, toYoutubeEmbedUrl } from "./utils";
 import type { LmsCourse, LmsPdfMaterial } from "@/types/domain";
+
+interface SignedFileResponse {
+  url: string;
+  provider: "r2" | "local-fallback";
+  expiresIn: number;
+}
 
 export function CoursePlayerView({ course }: { course: LmsCourse }) {
   const store = useDemoStore();
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<"overview" | "pdfs" | "quiz">("overview");
   const [openPdf, setOpenPdf] = useState<LmsPdfMaterial | null>(null);
+  const [videoState, setVideoState] = useState<{ key: string; url: string | null; error: string | null } | null>(null);
+  const [pdfState, setPdfState] = useState<{ key: string; url: string | null } | null>(null);
 
   const progress = store.lmsProgress.find(
     (p) => p.courseId === course.id && p.learnerId === store.currentUserId
@@ -29,6 +38,44 @@ export function CoursePlayerView({ course }: { course: LmsCourse }) {
   const pct = getCourseProgressPercent(course, progress?.completedVideoIds ?? [], progress?.quizScore);
   const currentVideo = course.videos[activeVideoIndex] ?? course.videos[0];
   const instructor = store.staff.find((s) => s.id === course.instructorId);
+
+  useEffect(() => {
+    const key = currentVideo?.fileKey;
+    if (!key || !IS_API_MODE) return;
+    let cancelled = false;
+    void apiJson<SignedFileResponse>(`/api/v1/lms/files/url?key=${encodeURIComponent(key)}`)
+      .then((res) => {
+        if (!cancelled) setVideoState({ key, url: res.url, error: null });
+      })
+      .catch((err) => {
+        if (!cancelled) setVideoState({ key, url: null, error: (err as Error).message });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentVideo?.fileKey]);
+
+  useEffect(() => {
+    const key = openPdf?.fileKey;
+    if (!key || !IS_API_MODE) return;
+    let cancelled = false;
+    void apiJson<SignedFileResponse>(`/api/v1/lms/files/url?key=${encodeURIComponent(key)}`)
+      .then((res) => {
+        if (!cancelled) setPdfState({ key, url: res.url });
+      })
+      .catch(() => {
+        if (!cancelled) setPdfState({ key, url: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openPdf?.fileKey]);
+
+  const videoSignedUrl = currentVideo?.fileKey && videoState?.key === currentVideo.fileKey ? videoState.url : null;
+  const videoUrlError = currentVideo?.fileKey && videoState?.key === currentVideo.fileKey ? videoState.error : null;
+  const pdfSignedUrl = openPdf?.fileKey && pdfState?.key === openPdf.fileKey ? pdfState.url : null;
+
+  const isPrivateVideo = Boolean(currentVideo?.fileKey);
 
   return (
     <>
@@ -45,7 +92,7 @@ export function CoursePlayerView({ course }: { course: LmsCourse }) {
               </div>
               <span className="inline-flex items-center gap-1 rounded-full bg-[#168B79]/10 px-2.5 py-1 text-[11px] font-semibold text-[#168B79]">
                 <Lock className="h-3 w-3" />
-                Authenticated · No Download
+                {isPrivateVideo ? "Signed Private Stream" : "Embedded Lesson"}
               </span>
             </div>
 
@@ -55,13 +102,35 @@ export function CoursePlayerView({ course }: { course: LmsCourse }) {
                   className="relative aspect-video w-full overflow-hidden rounded-xl border border-[#E8EAF1] bg-black"
                   onContextMenu={(e) => e.preventDefault()}
                 >
-                  <iframe
-                    src={toYoutubeEmbedUrl(currentVideo.youtubeUrl)}
-                    title={currentVideo.title}
-                    className="h-full w-full"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
+                  {isPrivateVideo ? (
+                    videoUrlError ? (
+                      <div className="flex h-full items-center justify-center px-4 text-center text-xs text-red-300">
+                        Failed to load video stream: {videoUrlError}
+                      </div>
+                    ) : videoSignedUrl ? (
+                      <video
+                        key={videoSignedUrl}
+                        src={videoSignedUrl}
+                        controls
+                        controlsList="nodownload"
+                        disablePictureInPicture
+                        onContextMenu={(e) => e.preventDefault()}
+                        className="h-full w-full"
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-xs text-slate-300">
+                        Generating signed stream URL...
+                      </div>
+                    )
+                  ) : (
+                    <iframe
+                      src={toYoutubeEmbedUrl(currentVideo.youtubeUrl ?? "")}
+                      title={currentVideo.title}
+                      className="h-full w-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  )}
                 </div>
               ) : (
                 <div className="flex h-56 items-center justify-center rounded-xl border border-dashed border-[#E8EAF1] text-xs text-[#778096]">
@@ -75,6 +144,7 @@ export function CoursePlayerView({ course }: { course: LmsCourse }) {
                   <span>
                     Lesson {activeVideoIndex + 1} of {Math.max(1, course.videos.length)} ·{" "}
                     {currentVideo?.durationMinutes ?? 0} mins
+                    {currentVideo?.fileSize ? ` · ${currentVideo.fileSize}` : ""}
                   </span>
                 </div>
                 {currentVideo && (
@@ -96,9 +166,17 @@ export function CoursePlayerView({ course }: { course: LmsCourse }) {
               <div className="mt-4 flex items-start gap-2 rounded-lg border border-[#D99A28]/30 bg-[#D99A28]/10 px-3 py-2 text-[11px] text-[#8A5A00]">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  <strong>Protected Playback:</strong> Direct video download is disabled and access is
-                  restricted to authenticated learners. Complete prevention of screen recording on
-                  every device cannot be guaranteed.
+                  {isPrivateVideo ? (
+                    <>
+                      <strong>Protected Playback:</strong> Served via short-lived signed URL with direct download
+                      controls disabled for authenticated learners. Screen recording cannot be completely prevented.
+                    </>
+                  ) : (
+                    <>
+                      <strong>External YouTube Embed:</strong> This legacy lesson is hosted on YouTube. Upload new videos
+                      in LMS Studio to serve them privately from Cloudflare R2 with signed URLs.
+                    </>
+                  )}
                 </span>
               </div>
             </div>
@@ -279,14 +357,34 @@ export function CoursePlayerView({ course }: { course: LmsCourse }) {
       >
         {openPdf && (
           <div className="space-y-3 text-xs">
-            <div className="rounded-xl border border-[#E8EAF1] bg-[#F5F6FA] p-4 leading-relaxed text-[#182033]">
-              <p className="font-semibold">Document Summary (Protected Preview):</p>
-              <p className="mt-2">{openPdf.summary}</p>
-              <p className="mt-3 text-[#778096]">
-                Authenticated learner access verified. Direct file download is disabled.
-              </p>
-            </div>
-            <div className="flex justify-end">
+            {openPdf.fileKey && pdfSignedUrl ? (
+              <iframe
+                src={`${pdfSignedUrl}#toolbar=0&navpanes=0`}
+                title={openPdf.title}
+                className="h-[60vh] w-full rounded-xl border border-[#E8EAF1]"
+              />
+            ) : (
+              <div className="rounded-xl border border-[#E8EAF1] bg-[#F5F6FA] p-4 leading-relaxed text-[#182033]">
+                <p className="font-semibold">
+                  {openPdf.fileKey ? "Loading signed PDF preview..." : "Document Summary (Metadata Preview):"}
+                </p>
+                <p className="mt-2">{openPdf.summary}</p>
+                <p className="mt-3 text-[#778096]">
+                  Authenticated learner access verified. Direct file download is disabled.
+                </p>
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              {openPdf.fileKey && pdfSignedUrl && (
+                <a
+                  href={pdfSignedUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg border border-[#E8EAF1] px-4 py-2 font-medium text-[#182033]"
+                >
+                  Open in New Tab
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => setOpenPdf(null)}

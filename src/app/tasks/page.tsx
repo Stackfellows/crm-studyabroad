@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Plus, AlertCircle, MessageSquare, Clock, Play, Square } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Plus, AlertCircle, MessageSquare, Clock, Play, Square, Check, X } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { apiJson, IS_API_MODE } from "@/lib/api-client";
+import { ROLES } from "@/lib/roles";
 import { useDemoStore } from "@/store/demo-store";
 import { Drawer, PageHeader, StatusBadge } from "@/components/ui/primitives";
 import { CreateTaskDialog } from "@/features/tasks/CreateTaskDialog";
@@ -12,9 +14,41 @@ const COLUMNS: TaskStatus[] = ["To Do", "In Progress", "Blocked", "Done"];
 
 export default function TasksPage() {
   const store = useDemoStore();
+  const [tab, setTab] = useState<"board" | "approvals">("board");
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [commentInput, setCommentInput] = useState("");
+  const [timeEntries, setTimeEntries] = useState<Array<{ id: string; taskId: string; staffId: string; minutes: number; note: string; status: string; createdAt: string }>>([]);
+
+  const perms = ROLES[store.currentRoleId]?.permissions ?? [];
+  const canApproveTime = perms.includes("all") || perms.includes("operations") || perms.includes("super_admin");
+
+  const loadTimeEntries = useCallback(async () => {
+    if (!IS_API_MODE) return;
+    const qs = store.activeBranchId !== "all" ? `?branchId=${encodeURIComponent(store.activeBranchId)}` : "";
+    try {
+      const list = await apiJson<typeof timeEntries>(`/api/v1/task-time-entries${qs}`);
+      setTimeEntries(list);
+    } catch {
+      setTimeEntries([]);
+    }
+  }, [store.activeBranchId]);
+
+  useEffect(() => {
+    if (!IS_API_MODE) return;
+    let active = true;
+    const qs = store.activeBranchId !== "all" ? `?branchId=${encodeURIComponent(store.activeBranchId)}` : "";
+    void apiJson<typeof timeEntries>(`/api/v1/task-time-entries${qs}`)
+      .then((list) => {
+        if (active) setTimeEntries(list);
+      })
+      .catch(() => {
+        if (active) setTimeEntries([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [store.activeBranchId]);
 
   const selectedTask = store.tasks.find((t) => t.id === selectedTaskId) ?? null;
 
@@ -51,6 +85,94 @@ export default function TasksPage() {
         }
       />
 
+      <div className="mb-4 flex gap-2 rounded-xl border border-[#E8EAF1] bg-white p-3 text-xs">
+        <button
+          type="button"
+          onClick={() => setTab("board")}
+          className={`rounded-lg px-3.5 py-1.5 font-semibold ${tab === "board" ? "bg-[#6258D9] text-white" : "bg-[#F5F6FA] text-[#778096]"}`}
+        >
+          Task Board ({visibleTasks.length})
+        </button>
+        {IS_API_MODE && (
+          <button
+            type="button"
+            onClick={() => setTab("approvals")}
+            className={`rounded-lg px-3.5 py-1.5 font-semibold ${tab === "approvals" ? "bg-[#6258D9] text-white" : "bg-[#F5F6FA] text-[#778096]"}`}
+          >
+            Time Approvals ({timeEntries.filter((e) => e.status === "Pending").length} pending)
+          </button>
+        )}
+      </div>
+
+      {tab === "approvals" ? (
+        <div className="overflow-hidden rounded-xl border border-[#E8EAF1] bg-white">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-[#E8EAF1] bg-[#F5F6FA] text-[#778096]">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Staff</th>
+                <th className="px-4 py-3 font-semibold">Task</th>
+                <th className="px-4 py-3 font-semibold">Minutes</th>
+                <th className="px-4 py-3 font-semibold">Status</th>
+                <th className="px-4 py-3 text-right font-semibold">Review</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E8EAF1]">
+              {timeEntries.map((entry) => {
+                const stf = store.staff.find((s) => s.id === entry.staffId);
+                const tsk = store.tasks.find((t) => t.id === entry.taskId);
+                return (
+                  <tr key={entry.id} className="hover:bg-[#F5F6FA]/60">
+                    <td className="px-4 py-3 font-semibold text-[#182033]">{stf?.fullName ?? entry.staffId}</td>
+                    <td className="px-4 py-3">{tsk?.title ?? entry.taskId}</td>
+                    <td className="px-4 py-3 tabular-nums">{entry.minutes} mins</td>
+                    <td className="px-4 py-3"><StatusBadge label={entry.status} /></td>
+                    <td className="px-4 py-3 text-right">
+                      {canApproveTime && entry.status === "Pending" && (
+                        <div className="inline-flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiJson(`/api/v1/task-time-entries/${entry.id}`, {
+                                method: "PATCH",
+                                body: JSON.stringify({ status: "Approved" }),
+                              });
+                              await loadTimeEntries();
+                            }}
+                            className="inline-flex items-center gap-1 rounded bg-[#168B79] px-2 py-1 text-[11px] font-medium text-white"
+                          >
+                            <Check className="h-3 w-3" />
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiJson(`/api/v1/task-time-entries/${entry.id}`, {
+                                method: "PATCH",
+                                body: JSON.stringify({ status: "Rejected" }),
+                              });
+                              await loadTimeEntries();
+                            }}
+                            className="inline-flex items-center gap-1 rounded bg-[#D95757] px-2 py-1 text-[11px] font-medium text-white"
+                          >
+                            <X className="h-3 w-3" />
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {timeEntries.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-center text-[#778096]">No logged time entries yet.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <>
       <div className="mb-5 rounded-xl border border-[#E8EAF1] bg-white p-4">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-xs font-semibold text-[#182033]">Logged Work-Time by Category (Hours)</h2>
@@ -80,7 +202,7 @@ export default function TasksPage() {
               <div className="space-y-2.5">
                 {items.map((task) => {
                   const assignee = store.staff.find((s) => s.id === task.assigneeId);
-                  const isOverdue = task.status !== "Done" && task.dueAt < "2026-12-05";
+                  const isOverdue = task.status !== "Done" && task.dueAt < new Date().toISOString().slice(0, 10);
                   return (
                     <div key={task.id} className={`rounded-xl border bg-white p-3 shadow-[0_1px_2px_rgba(24,32,51,0.03)] ${isOverdue ? "border-[#D95757]/50" : "border-[#E8EAF1]"}`}>
                       <div className="flex items-start justify-between gap-2">
@@ -122,6 +244,8 @@ export default function TasksPage() {
           );
         })}
       </div>
+      </>
+      )}
 
       <Drawer open={Boolean(selectedTask)} onClose={() => setSelectedTaskId(null)} title={selectedTask?.title ?? "Task"} subtitle={selectedTask ? `${selectedTask.type} · Due ${selectedTask.dueAt}` : undefined}>
         {selectedTask && (

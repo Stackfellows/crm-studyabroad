@@ -1,3 +1,4 @@
+import { IS_API_MODE, apiJson } from "@/lib/api-client";
 import type { LmsCourse } from "@/types/domain";
 import { uid, withPersist, type DemoStore, type GetSlice, type SetSlice } from "../types";
 
@@ -15,6 +16,16 @@ export function createLmsSlice(
   | "markPdfOpened"
   | "submitLmsQuiz"
 > {
+  const sync = (path: string, body: unknown) => {
+    if (!IS_API_MODE) return;
+    void apiJson(path, { method: "POST", body: JSON.stringify(body) })
+      .then(() => get().refreshFromServer(get().activeBranchId))
+      .catch((err) => {
+        get().pushToast((err as Error).message, "error");
+        void get().refreshFromServer(get().activeBranchId);
+      });
+  };
+
   return {
     createLmsCourse: (input) => {
       const state = get();
@@ -28,8 +39,8 @@ export function createLmsSlice(
         thumbnailColor: input.thumbnailColor || "from-[#6258D9] to-[#4338CA]",
         category: input.category,
         instructorId: state.currentUserId,
-        assignedStaffIds: [state.currentUserId, "stf-4", "stf-8"],
-        assignedStudentIds: ["stu-1"],
+        assignedStaffIds: [state.currentUserId],
+        assignedStudentIds: [],
         videos: input.youtubeUrl.trim()
           ? [{ id: uid("vid"), title: input.youtubeTitle || "Introduction Video", youtubeUrl: input.youtubeUrl.trim(), durationMinutes: input.durationMinutes || 10 }]
           : [],
@@ -41,30 +52,85 @@ export function createLmsSlice(
       };
       withPersist(set, (s) => ({ lmsCourses: [course, ...s.lmsCourses] }));
       get().pushToast(`Course "${course.title}" created`, "success");
+      sync("/api/v1/lms/courses", {
+        ...input,
+        thumbnailLabel: input.thumbnailLabel || "COURSE",
+        thumbnailColor: input.thumbnailColor || "from-[#6258D9] to-[#4338CA]",
+        youtubeTitle: input.youtubeTitle || "Introduction Video",
+        youtubeUrl: input.youtubeUrl || "https://www.youtube.com/watch?v=M7lc1UVf-VE",
+        durationMinutes: input.durationMinutes || 10,
+        pdfTitle: input.pdfTitle || "Course Guide",
+        pdfFileName: input.pdfFileName || "Course_Material.pdf",
+        branchId: course.branchId,
+      });
     },
 
-    addLmsVideo: (courseId, title, youtubeUrl, durationMinutes) => {
-      if (!title.trim() || !youtubeUrl.trim()) return;
+    addLmsVideo: (courseId, title, youtubeUrl, durationMinutes, options) => {
+      const cleanUrl = youtubeUrl.trim();
+      const fileKey = options?.fileKey?.trim();
+      if (!title.trim() || (!cleanUrl && !fileKey)) return;
       withPersist(set, (s) => ({
         lmsCourses: s.lmsCourses.map((c) =>
           c.id === courseId
-            ? { ...c, videos: [...c.videos, { id: uid("vid"), title: title.trim(), youtubeUrl: youtubeUrl.trim(), durationMinutes }] }
+            ? {
+                ...c,
+                videos: [
+                  ...c.videos,
+                  {
+                    id: uid("vid"),
+                    title: title.trim(),
+                    youtubeUrl: cleanUrl || undefined,
+                    fileKey: fileKey || undefined,
+                    fileSize: options?.fileSize,
+                    durationMinutes,
+                  },
+                ],
+              }
             : c
         ),
       }));
       get().pushToast("Tutorial video added to course", "success");
+      sync(`/api/v1/lms/courses/${courseId}/videos`, {
+        title: title.trim(),
+        ...(cleanUrl ? { youtubeUrl: cleanUrl } : {}),
+        ...(fileKey ? { fileKey } : {}),
+        ...(options?.fileSize ? { fileSize: options.fileSize } : {}),
+        durationMinutes,
+      });
     },
 
-    addLmsPdf: (courseId, title, fileName, summary) => {
+    addLmsPdf: (courseId, title, fileName, summary, options) => {
       if (!title.trim()) return;
+      const fileKey = options?.fileKey?.trim();
+      const fileSize = options?.fileSize || "980 KB";
       withPersist(set, (s) => ({
         lmsCourses: s.lmsCourses.map((c) =>
           c.id === courseId
-            ? { ...c, pdfs: [...c.pdfs, { id: uid("pdf"), title: title.trim(), fileName: fileName.trim() || "Document.pdf", fileSize: "980 KB", summary: summary.trim() || "Attached learning PDF." }] }
+            ? {
+                ...c,
+                pdfs: [
+                  ...c.pdfs,
+                  {
+                    id: uid("pdf"),
+                    title: title.trim(),
+                    fileName: fileName.trim() || "Document.pdf",
+                    fileSize,
+                    summary: summary.trim() || "Attached learning PDF.",
+                    fileKey: fileKey || undefined,
+                  },
+                ],
+              }
             : c
         ),
       }));
       get().pushToast("PDF material attached", "success");
+      sync(`/api/v1/lms/courses/${courseId}/pdfs`, {
+        title: title.trim(),
+        fileName: fileName.trim() || "Document.pdf",
+        summary: summary.trim(),
+        ...(fileKey ? { fileKey } : {}),
+        fileSize,
+      });
     },
 
     addLmsQuizQuestion: (courseId, q) => {
@@ -74,6 +140,7 @@ export function createLmsSlice(
         ),
       }));
       get().pushToast("Quiz question added", "success");
+      sync(`/api/v1/lms/courses/${courseId}/quiz-questions`, q);
     },
 
     assignLmsCourse: (courseId, staffIds, studentIds) => {
@@ -83,6 +150,7 @@ export function createLmsSlice(
         ),
       }));
       get().pushToast("Course assignments updated", "success");
+      sync(`/api/v1/lms/courses/${courseId}/assign`, { staffIds, studentIds });
     },
 
     markVideoWatched: (courseId, videoId) => {
@@ -109,6 +177,7 @@ export function createLmsSlice(
         };
       });
       get().pushToast("Video marked as watched", "success");
+      sync(`/api/v1/lms/courses/${courseId}/progress/video`, { videoId });
     },
 
     markPdfOpened: (courseId, pdfId) => {
@@ -130,6 +199,7 @@ export function createLmsSlice(
           ],
         };
       });
+      sync(`/api/v1/lms/courses/${courseId}/progress/pdf`, { pdfId });
     },
 
     submitLmsQuiz: (courseId, answers) => {
@@ -158,6 +228,7 @@ export function createLmsSlice(
         };
       });
       get().pushToast(`Quiz submitted: ${score} / ${total}`, "success");
+      sync(`/api/v1/lms/courses/${courseId}/quiz/submit`, { answers });
       return { score, total };
     },
   };

@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Wallet, CreditCard, Receipt, TrendingUp } from "lucide-react";
+import { Wallet, CreditCard, Receipt, TrendingUp, Landmark } from "lucide-react";
+import { apiJson, IS_API_MODE } from "@/lib/api-client";
+import { formatMoney } from "@/lib/format";
 import {
   BarChart,
   Bar,
@@ -21,6 +23,15 @@ const EXP_COLORS = ["#6258D9", "#168B79", "#D99A28", "#D95757", "#3B82F6"];
 
 export default function FinanceOverviewPage() {
   const store = useDemoStore();
+  const [cashSummary, setCashSummary] = useState<{ cashBalance: number; bankBalance: number } | null>(null);
+
+  useEffect(() => {
+    if (!IS_API_MODE) return;
+    const qs = store.activeBranchId !== "all" ? `?branchId=${encodeURIComponent(store.activeBranchId)}` : "";
+    void apiJson<{ cashBalance: number; bankBalance: number }>(`/api/v1/finance/cash-summary${qs}`)
+      .then(setCashSummary)
+      .catch(() => setCashSummary(null));
+  }, [store.activeBranchId]);
   const totalContracted = store.feeAgreements.reduce((s, f) => s + f.totalAmount, 0);
   const totalCollected = store.feeAgreements.reduce((s, f) => s + f.paidAmount, 0);
   const totalOutstanding = totalContracted - totalCollected;
@@ -61,29 +72,48 @@ export default function FinanceOverviewPage() {
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           label="Contracted Fees"
-          value={`£${totalContracted.toLocaleString()}`}
+          value={formatMoney(totalContracted, store.organization.currency)}
           icon={Wallet}
           tone="accent"
         />
         <KpiCard
-          label="Collected (Demo)"
-          value={`£${totalCollected.toLocaleString()}`}
+          label="Collected"
+          value={formatMoney(totalCollected, store.organization.currency)}
           icon={TrendingUp}
           tone="teal"
         />
         <KpiCard
           label="Outstanding Balance"
-          value={`£${totalOutstanding.toLocaleString()}`}
+          value={formatMoney(totalOutstanding, store.organization.currency)}
           icon={CreditCard}
           tone="amber"
         />
         <KpiCard
           label="Recorded Expenses"
-          value={`£${totalExpenses.toLocaleString()}`}
+          value={formatMoney(totalExpenses, store.organization.currency)}
           icon={Receipt}
           tone="danger"
         />
       </div>
+
+      {cashSummary && (
+        <div className="mb-6 grid gap-4 sm:grid-cols-2">
+          <KpiCard
+            label="Cash in Hand Balance"
+            value={`£${cashSummary.cashBalance.toLocaleString()}`}
+            hint="Cash fee collections"
+            icon={Wallet}
+            tone="teal"
+          />
+          <KpiCard
+            label="Bank Balance (Net of Expenses)"
+            value={`£${cashSummary.bankBalance.toLocaleString()}`}
+            hint="Bank/Card/Cheque inflows minus expenses"
+            icon={Landmark}
+            tone="accent"
+          />
+        </div>
+      )}
 
       <div className="mb-6 grid gap-5 lg:grid-cols-2">
         <div className="rounded-xl border border-[#E8EAF1] bg-white p-5">

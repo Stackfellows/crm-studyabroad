@@ -1,3 +1,4 @@
+import { IS_API_MODE, apiJson } from "@/lib/api-client";
 import type { Task } from "@/types/domain";
 import { uid, withPersist, type DemoStore, type GetSlice, type SetSlice } from "../types";
 
@@ -20,6 +21,19 @@ export function createOpsSlice(
   | "issueEquipment"
   | "returnEquipment"
 > {
+  const sync = (path: string, method: string, body?: unknown) => {
+    if (!IS_API_MODE) return;
+    void apiJson(path, {
+      method,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    })
+      .then(() => get().refreshFromServer(get().activeBranchId))
+      .catch((err) => {
+        get().pushToast((err as Error).message, "error");
+        void get().refreshFromServer(get().activeBranchId);
+      });
+  };
+
   return {
     createTask: (input) => {
       const state = get();
@@ -43,12 +57,14 @@ export function createOpsSlice(
       };
       withPersist(set, (s) => ({ tasks: [task, ...s.tasks] }));
       get().pushToast("Task created", "success");
+      sync("/api/v1/tasks", "POST", { ...input, branchId: task.branchId });
     },
 
     moveTaskStatus: (taskId, status) => {
       withPersist(set, (s) => ({
         tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)),
       }));
+      sync(`/api/v1/tasks/${taskId}`, "PATCH", { status });
     },
 
     addTaskComment: (taskId, body) => {
@@ -63,6 +79,7 @@ export function createOpsSlice(
             : t
         ),
       }));
+      sync(`/api/v1/tasks/${taskId}/comments`, "POST", { body: body.trim() });
     },
 
     logTaskTime: (taskId, minutes) => {
@@ -73,6 +90,7 @@ export function createOpsSlice(
         ),
       }));
       get().pushToast(`Logged ${minutes} mins on task`, "success");
+      sync(`/api/v1/tasks/${taskId}`, "PATCH", { loggedMinutesAdd: minutes });
     },
 
     toggleTaskTimer: (taskId) => {
@@ -92,6 +110,7 @@ export function createOpsSlice(
         }));
         get().pushToast("Work timer started", "success");
       }
+      sync(`/api/v1/tasks/${taskId}`, "PATCH", { toggleTimer: true });
     },
 
     registerVisitor: (input) => {
@@ -125,6 +144,7 @@ export function createOpsSlice(
         ],
       }));
       get().pushToast(`Visitor ${visitor.fullName} registered & ${staffName} notified`, "success");
+      sync("/api/v1/reception/visitors", "POST", { ...input, branchId: state.activeBranchId });
     },
 
     updateVisitorStatus: (visitorId, status) => {
@@ -135,12 +155,19 @@ export function createOpsSlice(
             : v
         ),
       }));
+      sync(`/api/v1/reception/visitors/${visitorId}`, "PATCH", { status });
     },
 
     convertVisitorToLead: (visitorId) => {
       const state = get();
       const vis = state.visitors.find((v) => v.id === visitorId);
       if (!vis || vis.convertedLeadId) return;
+      if (IS_API_MODE) {
+        get().pushToast(`Converting visitor ${vis.fullName} to Walk-in Lead...`, "info");
+        sync(`/api/v1/reception/visitors/${visitorId}/convert`, "POST");
+        return;
+      }
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       const res = get().createLead({
         fullName: vis.fullName,
         phone: vis.phone,
@@ -151,7 +178,7 @@ export function createOpsSlice(
         intake: "Sep 2027",
         priority: "High",
         assignedToId: vis.personToMeetId,
-        followUpAt: "2026-12-06T11:00:00Z",
+        followUpAt: tomorrow,
       });
       if (res.leadId) {
         withPersist(set, (s) => ({
@@ -162,9 +189,10 @@ export function createOpsSlice(
     },
 
     checkInStaff: (staffId) => {
+      const today = new Date().toISOString().slice(0, 10);
       const nowTime = new Date().toTimeString().slice(0, 5);
       withPersist(set, (s) => {
-        const existing = s.attendance.find((a) => a.staffId === staffId && a.date === "2026-12-05");
+        const existing = s.attendance.find((a) => a.staffId === staffId && a.date === today);
         if (existing) {
           return {
             attendance: s.attendance.map((a) =>
@@ -174,22 +202,25 @@ export function createOpsSlice(
         }
         return {
           attendance: [
-            { id: uid("att"), organizationId: s.organization.id, staffId, date: "2026-12-05", status: "Checked In", checkInAt: nowTime },
+            { id: uid("att"), organizationId: s.organization.id, staffId, date: today, status: "Checked In", checkInAt: nowTime },
             ...s.attendance,
           ],
         };
       });
-      get().pushToast("Explicit demo check-in recorded", "success");
+      get().pushToast("Check-in recorded", "success");
+      sync("/api/v1/attendance/check-in", "POST", { staffId });
     },
 
     checkOutStaff: (staffId) => {
+      const today = new Date().toISOString().slice(0, 10);
       const nowTime = new Date().toTimeString().slice(0, 5);
       withPersist(set, (s) => ({
         attendance: s.attendance.map((a) =>
-          a.staffId === staffId && a.date === "2026-12-05" ? { ...a, status: "Checked Out", checkOutAt: nowTime } : a
+          a.staffId === staffId && a.date === today ? { ...a, status: "Checked Out", checkOutAt: nowTime } : a
         ),
       }));
-      get().pushToast("Explicit demo check-out recorded", "info");
+      get().pushToast("Check-out recorded", "info");
+      sync("/api/v1/attendance/check-out", "POST", { staffId });
     },
 
     requestAttendanceCorrection: (sessionId, note) => {
@@ -198,6 +229,7 @@ export function createOpsSlice(
         attendance: s.attendance.map((a) => (a.id === sessionId ? { ...a, correctionRequest: note.trim() } : a)),
       }));
       get().pushToast("Correction request logged", "success");
+      sync(`/api/v1/attendance/${sessionId}/correction`, "POST", { note: note.trim() });
     },
 
     issueEquipment: (assetId, staffId, note) => {
@@ -213,6 +245,7 @@ export function createOpsSlice(
         ),
       }));
       get().pushToast("Equipment issued", "success");
+      sync(`/api/v1/equipment/${assetId}/issue`, "POST", { staffId, note });
     },
 
     returnEquipment: (assetId, condition, note) => {
@@ -234,6 +267,7 @@ export function createOpsSlice(
         };
       });
       get().pushToast("Equipment returned to inventory", "info");
+      sync(`/api/v1/equipment/${assetId}/return`, "POST", { condition, note });
     },
   };
 }

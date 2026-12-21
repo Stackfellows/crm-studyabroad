@@ -26,7 +26,8 @@ export default function DashboardPage() {
   const offersCount = store.applications.filter(
     (a) => a.status === "Conditional Offer" || a.status === "Unconditional Offer"
   ).length;
-  const overdueTasks = store.tasks.filter((t) => t.status !== "Done" && t.dueAt < "2026-12-05").length;
+  const today = new Date().toISOString().slice(0, 10);
+  const overdueTasks = store.tasks.filter((t) => t.status !== "Done" && t.dueAt < today).length;
   const outstandingFees = store.feeAgreements.reduce(
     (sum, f) => sum + Math.max(0, f.totalAmount - f.paidAmount),
     0
@@ -106,7 +107,7 @@ export default function DashboardPage() {
                     type: "Follow-up",
                     priority: "High",
                     assigneeId: item.suggestedAssigneeId,
-                    dueAt: "2026-12-06",
+                    dueAt: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
                     relatedEntityType: item.relatedEntityType,
                     relatedEntityId: item.relatedEntityId,
                   })

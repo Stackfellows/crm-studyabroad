@@ -1,0 +1,852 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id              String   @id @default(cuid())
+  name            String
+  code            String   @unique
+  timezone        String   @default("Europe/London")
+  currency        String   @default("GBP")
+  locale          String   @default("en-GB")
+  tagline         String   @default("")
+  whatsappPreview       Boolean  @default(false)
+  aiMockInsights        Boolean  @default(true)
+  receptionQueue        Boolean  @default(true)
+  payrollPreview        Boolean  @default(true)
+  shiftStart            String   @default("09:00")
+  shiftEnd              String   @default("18:00")
+  graceMinutes          Int      @default(15)
+  breakMinutes          Int      @default(60)
+  blockUntrustedDevices Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  branches      Branch[]
+  staff         StaffMember[]
+  leads         Lead[]
+  students      Student[]
+  universities  University[]
+  applications  Application[]
+  visaCases     VisaCase[]
+  tasks         Task[]
+  visitors      Visitor[]
+  attendance    AttendanceSession[]
+  equipment     EquipmentAsset[]
+  feeAgreements FeeAgreement[]
+  payments      Payment[]
+  expenses      Expense[]
+  payroll       PayrollRow[]
+  notifications AppNotification[]
+  activity      ActivityEvent[]
+  lmsCourses    LmsCourse[]
+  fileObjects   FileObject[]
+  ieltsTests    IeltsMockTest[]
+  ieltsAttempts IeltsAttempt[]
+}
+
+model Branch {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  code           String
+  city           String
+  country        String
+  adminId        String
+  status         String   @default("Active")
+  timezone       String   @default("Europe/London")
+  currency       String   @default("GBP")
+  monthlyTarget  Int      @default(0)
+  monthlyRevenue Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization  Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  staff         StaffMember[]
+  leads         Lead[]
+  students      Student[]
+  applications  Application[]
+  visaCases     VisaCase[]
+  tasks         Task[]
+  visitors      Visitor[]
+  attendance    AttendanceSession[]
+  equipment     EquipmentAsset[]
+  feeAgreements FeeAgreement[]
+  payments      Payment[]
+  expenses      Expense[]
+  payroll       PayrollRow[]
+  lmsCourses    LmsCourse[]
+  ieltsTests    IeltsMockTest[]
+  ieltsAttempts IeltsAttempt[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+}
+
+model StaffMember {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  fullName       String
+  email          String   @unique
+  phone          String
+  passwordHash   String
+  roleId         String
+  roleLabel      String
+  department     String
+  designation    String
+  availability   String   @default("Available")
+  activeWorkload Int      @default(0)
+  avatarInitials       String
+  isActive             Boolean  @default(true)
+  customPermissions    String[] @default([])
+  exitChecklistCleared Boolean  @default(false)
+  exitChecklistNotes   String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch        Branch         @relation(fields: [branchId], references: [id])
+  refreshTokens RefreshToken[]
+
+  @@index([organizationId, branchId])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  staffId   String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  staff StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId])
+}
+
+model Lead {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  branchId           String
+  fullName           String
+  phone              String
+  email              String
+  source             String
+  referrerName       String?
+  referralCode       String?
+  destinationCountry String
+  studyLevel         String
+  intake             String
+  status             String   @default("New")
+  priority           String   @default("Medium")
+  assignedToId       String
+  followUpAt         String
+  convertedStudentId String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id])
+  notes        LeadNote[]
+
+  @@index([organizationId, branchId, status])
+  @@index([organizationId, email])
+  @@index([organizationId, phone])
+}
+
+model LeadNote {
+  id        String   @id @default(cuid())
+  leadId    String
+  authorId  String
+  content   String
+  createdAt DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+}
+
+model Student {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  branchId           String
+  leadId             String?
+  studentCode        String
+  fullName           String
+  phone              String
+  email              String
+  destinationCountry String
+  studyLevel         String
+  academicBackground String
+  counsellorId       String
+  officerId          String
+  status             String   @default("Active")
+  passwordHash       String?
+  portalEnabled      Boolean  @default(false)
+  emailVerifiedAt    DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization  Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch        Branch            @relation(fields: [branchId], references: [id])
+  documents     StudentDocument[]
+  applications  Application[]
+  visaCases     VisaCase[]
+  feeAgreements FeeAgreement[]
+  payments      Payment[]
+
+  @@unique([organizationId, studentCode])
+  @@index([organizationId, branchId])
+}
+
+model StudentDocument {
+  id              String  @id @default(cuid())
+  studentId       String
+  name            String
+  required        Boolean @default(true)
+  status          String  @default("Missing")
+  fileKey         String?
+  reviewedById    String?
+  rejectionReason String?
+  updatedAt       String
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+}
+
+model University {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  country        String
+  city           String
+  programs       String[]
+  intakeNotes    String
+  tuitionRange   String
+  partnerTier    String   @default("Standard")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  applications Application[]
+
+  @@index([organizationId, country])
+}
+
+model Application {
+  id               String   @id @default(cuid())
+  organizationId   String
+  branchId         String
+  studentId        String
+  universityId     String
+  programName      String
+  intake           String
+  status           String   @default("Draft")
+  deadline         String
+  officerId        String
+  nextAction       String
+  missingDocuments String[]
+  updatedAt        DateTime @updatedAt
+  createdAt        DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id])
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  university   University   @relation(fields: [universityId], references: [id])
+  visaCases    VisaCase[]
+
+  @@index([organizationId, branchId, status])
+}
+
+model VisaCase {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  studentId      String
+  applicationId  String
+  country        String
+  stage          String   @default("Not Started")
+  officerId      String
+  biometricsDate String?
+  interviewDate  String?
+  lastNote       String
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id])
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  application  Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, branchId, stage])
+}
+
+model Task {
+  id                String   @id @default(cuid())
+  organizationId    String
+  branchId          String
+  title             String
+  description       String
+  type              String
+  status            String   @default("To Do")
+  priority          String   @default("Medium")
+  assigneeId        String
+  createdById       String
+  dueAt             String
+  loggedMinutes     Int      @default(0)
+  timerRunningSince String?
+  relatedEntityType String?
+  relatedEntityId   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch        @relation(fields: [branchId], references: [id])
+  comments     TaskComment[]
+
+  @@index([organizationId, branchId, status])
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+}
+
+model Visitor {
+  id              String   @id @default(cuid())
+  organizationId  String
+  branchId        String
+  fullName        String
+  phone           String
+  purpose         String
+  personToMeetId  String
+  appointmentTime String?
+  status          String   @default("Waiting")
+  arrivedAt       DateTime @default(now())
+  departedAt      DateTime?
+  convertedLeadId String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id])
+
+  @@index([organizationId, branchId, status])
+}
+
+model AttendanceSession {
+  id                String  @id @default(cuid())
+  organizationId    String
+  branchId          String
+  staffId           String
+  date              String
+  status            String  @default("Not Checked In")
+  checkInAt         String?
+  checkOutAt        String?
+  lateMinutes       Int     @default(0)
+  earlyLeaveMinutes Int     @default(0)
+  workedHours       Float   @default(0)
+  correctionRequest String?
+  correctionStatus  String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id])
+
+  @@unique([staffId, date])
+  @@index([organizationId, branchId, date])
+}
+
+model EquipmentAsset {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  name           String
+  category       String
+  serialNumber   String
+  condition      String   @default("Good")
+  assignedToId   String?
+  repairNotes    String?
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch            @relation(fields: [branchId], references: [id])
+  history      AssetAssignment[]
+
+  @@index([organizationId, branchId])
+}
+
+model AssetAssignment {
+  id        String   @id @default(cuid())
+  assetId   String
+  staffId   String
+  action    String
+  note      String
+  timestamp DateTime @default(now())
+
+  asset EquipmentAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId])
+}
+
+model FeeAgreement {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  studentId      String
+  packageName    String
+  totalAmount    Int
+  paidAmount     Int      @default(0)
+  currency       String   @default("GBP")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch        @relation(fields: [branchId], references: [id])
+  student      Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  installments Installment[]
+  payments     Payment[]
+
+  @@index([organizationId, branchId])
+}
+
+model Installment {
+  id          String @id @default(cuid())
+  agreementId String
+  title       String
+  dueDate     String
+  amount      Int
+  paidAmount  Int    @default(0)
+  status      String @default("Upcoming")
+
+  agreement FeeAgreement @relation(fields: [agreementId], references: [id], onDelete: Cascade)
+
+  @@index([agreementId, status])
+}
+
+model Payment {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  studentId      String
+  agreementId    String
+  installmentId  String
+  amount         Int
+  method         String
+  reference      String   @unique
+  paidAt         DateTime @default(now())
+  receivedById   String
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id])
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  agreement    FeeAgreement @relation(fields: [agreementId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, branchId])
+}
+
+model Expense {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  title          String
+  category       String
+  amount         Int
+  date           String
+  status         String   @default("Recorded")
+  recordedById   String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id])
+
+  @@index([organizationId, branchId])
+}
+
+model PayrollRow {
+  id                  String @id @default(cuid())
+  organizationId      String
+  branchId            String
+  staffId             String
+  month               String
+  baseSalary          Int
+  allowances          Int    @default(0)
+  deductions          Int    @default(0)
+  advance             Int    @default(0)
+  bonus               Int    @default(0)
+  commission          Int    @default(0)
+  verifiedTaskMinutes Int    @default(0)
+  shiftHours          Float  @default(0)
+  payslipNumber       String?
+  netPreview          Int
+  status              String @default("Draft Preview")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id])
+
+  @@index([organizationId, branchId])
+}
+
+model AppNotification {
+  id              String   @id @default(cuid())
+  organizationId  String
+  audience        String   @default("staff")
+  targetStudentId String?
+  category        String
+  title           String
+  message         String
+  read            Boolean  @default(false)
+  link            String?
+  createdAt       DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, audience, read])
+}
+
+model ActivityEvent {
+  id             String   @id @default(cuid())
+  organizationId String
+  actorId        String
+  action         String
+  entityType     String
+  entityLabel    String
+  detail         String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+model LmsCourse {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  branchId           String
+  title              String
+  description        String
+  thumbnailLabel     String
+  thumbnailColor     String
+  category           String
+  instructorId       String
+  assignedStaffIds   String[]
+  assignedStudentIds String[]
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch            @relation(fields: [branchId], references: [id])
+  videos       LmsVideo[]
+  pdfs         LmsPdf[]
+  quiz         LmsQuizQuestion[]
+  progress     LmsProgress[]
+
+  @@index([organizationId, branchId])
+}
+
+model LmsVideo {
+  id              String  @id @default(cuid())
+  courseId        String
+  title           String
+  youtubeUrl      String?
+  fileKey         String?
+  fileSize        String?
+  durationMinutes Int
+
+  course LmsCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId])
+}
+
+model LmsPdf {
+  id       String @id @default(cuid())
+  courseId String
+  title    String
+  fileName String
+  fileSize String
+  summary  String
+  fileKey  String?
+
+  course LmsCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId])
+}
+
+model LmsQuizQuestion {
+  id           String   @id @default(cuid())
+  courseId     String
+  type         String
+  question     String
+  options      String[]
+  correctIndex Int
+
+  course LmsCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId])
+}
+
+model LmsProgress {
+  id                String   @id @default(cuid())
+  courseId          String
+  learnerId         String
+  completedVideoIds String[]
+  openedPdfIds      String[]
+  quizScore         Int?
+  quizTotal         Int?
+  completed         Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+
+  course LmsCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, learnerId])
+  @@index([learnerId])
+}
+
+model FileObject {
+  id             String   @id @default(cuid())
+  organizationId String
+  key            String   @unique
+  originalName   String
+  mimeType       String
+  sizeBytes      Int
+  uploadedById   String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+model IeltsMockTest {
+  id              String   @id @default(cuid())
+  organizationId  String
+  branchId        String
+  title           String
+  category        String   @default("IELTS Academic")
+  moduleType      String   @default("Academic")
+  description     String
+  durationMinutes Int      @default(165)
+  isPublished     Boolean  @default(true)
+  createdById     String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch         @relation(fields: [branchId], references: [id])
+  sections     IeltsSection[]
+  attempts     IeltsAttempt[]
+
+  @@index([organizationId, branchId])
+}
+
+model IeltsSection {
+  id              String  @id @default(cuid())
+  testId          String
+  skill           String
+  title           String
+  instructions    String
+  passageOrPrompt String
+  audioFileKey    String?
+  durationMinutes Int     @default(30)
+  orderIndex      Int     @default(0)
+
+  test      IeltsMockTest   @relation(fields: [testId], references: [id], onDelete: Cascade)
+  questions IeltsQuestion[]
+
+  @@index([testId, orderIndex])
+}
+
+model IeltsQuestion {
+  id            String   @id @default(cuid())
+  sectionId     String
+  questionType  String
+  prompt        String
+  options       String[]
+  correctAnswer String?
+  orderIndex    Int      @default(0)
+
+  section IeltsSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([sectionId, orderIndex])
+}
+
+model IeltsAttempt {
+  id               String    @id @default(cuid())
+  organizationId   String
+  branchId         String
+  testId           String
+  studentId        String?
+  takenByStaffId   String
+  status           String    @default("In Progress")
+  answers          Json      @default("{}")
+  listeningBand    Float?
+  readingBand      Float?
+  writingBand      Float?
+  speakingBand     Float?
+  overallBand      Float?
+  examinerFeedback String?
+  startedAt        DateTime  @default(now())
+  deadlineAt       DateTime?
+  submittedAt      DateTime?
+  gradedAt         DateTime?
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch        @relation(fields: [branchId], references: [id])
+  test         IeltsMockTest @relation(fields: [testId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, branchId, testId])
+  @@index([takenByStaffId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  email     String
+  userType  String    @default("staff")
+  staffId   String?
+  studentId String?
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([email])
+}
+
+model StudentVerificationToken {
+  id        String    @id @default(cuid())
+  studentId String
+  email     String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([email])
+}
+
+model LeaveRequest {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  staffId        String
+  leaveType      String
+  startDate      String
+  endDate        String
+  reason         String
+  status         String   @default("Pending")
+  reviewedById   String?
+  reviewNote     String?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, branchId, status])
+}
+
+model EmployeeDocument {
+  id             String   @id @default(cuid())
+  organizationId String
+  staffId        String
+  title          String
+  docType        String
+  fileName       String
+  fileKey        String?
+  status         String   @default("Verified")
+  uploadedAt     DateTime @default(now())
+
+  @@index([organizationId, staffId])
+}
+
+model DeviceLoginLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String
+  staffId        String
+  deviceName     String
+  ipAddress      String
+  userAgent      String
+  isTrusted      Boolean  @default(true)
+  loggedInAt     DateTime @default(now())
+
+  @@index([organizationId, branchId, loggedInAt])
+}
+
+model EmailSetting {
+  id              String   @id @default(cuid())
+  organizationId  String   @unique
+  smtpHost        String   @default("")
+  smtpPort        Int      @default(587)
+  smtpUser        String   @default("")
+  smtpPass        String   @default("")
+  fromEmail       String   @default("")
+  enabled         Boolean  @default(false)
+  autoFollowUp    Boolean  @default(true)
+  autoApplication Boolean  @default(true)
+  autoPayroll     Boolean  @default(true)
+  autoLeave       Boolean  @default(true)
+  autoLms         Boolean  @default(true)
+  updatedAt       DateTime @updatedAt
+}
+
+model EmailLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  toEmail        String
+  subject        String
+  category       String
+  status         String
+  error          String?
+  sentAt         DateTime @default(now())
+
+  @@index([organizationId, sentAt])
+}
+
+model LeaveBalance {
+  id             String @id @default(cuid())
+  organizationId String
+  staffId        String
+  year           Int
+  leaveType      String
+  totalDays      Int
+  usedDays       Int    @default(0)
+
+  @@unique([staffId, year, leaveType])
+  @@index([organizationId, staffId])
+}
+
+model TaskTimeEntry {
+  id             String    @id @default(cuid())
+  organizationId String
+  branchId       String
+  taskId         String
+  staffId        String
+  minutes        Int
+  note           String    @default("")
+  status         String    @default("Pending")
+  approvedById   String?
+  createdAt      DateTime  @default(now())
+
+  @@index([organizationId, branchId, status])
+  @@index([staffId, createdAt])
+}
+
+model ReferralCode {
+  id             String   @id @default(cuid())
+  organizationId String
+  code           String
+  ownerName      String
+  ownerStaffId   String?
+  usesCount      Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  @@unique([organizationId, code])
+}

@@ -1,7 +1,9 @@
 export interface LmsVideoLesson {
   id: string;
   title: string;
-  youtubeUrl: string;
+  youtubeUrl?: string | null;
+  fileKey?: string | null;
+  fileSize?: string | null;
   durationMinutes: number;
 }
 
@@ -11,6 +13,7 @@ export interface LmsPdfMaterial {
   fileName: string;
   fileSize: string;
   summary: string;
+  fileKey?: string | null;
 }
 
 export interface LmsQuizQuestion {

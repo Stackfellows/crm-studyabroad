@@ -52,7 +52,8 @@ export function generateDeterministicAIInsights(state: DemoState): AIInsight[] {
     });
   }
 
-  const overdueTasks = state.tasks.filter((t) => t.status !== "Done" && t.dueAt < "2026-12-05");
+  const today = new Date().toISOString().slice(0, 10);
+  const overdueTasks = state.tasks.filter((t) => t.status !== "Done" && t.dueAt < today);
   if (overdueTasks.length > 0) {
     insights.push({
       id: "ai-task-digest",
