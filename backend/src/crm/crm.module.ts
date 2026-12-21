@@ -1,6 +1,8 @@
+import * as crypto from "node:crypto";
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   Module,
@@ -10,6 +12,7 @@ import {
   Post,
   Query,
 } from "@nestjs/common";
+import { EmailService } from "../notifications/email.module";
 import { ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.module";
@@ -30,6 +33,7 @@ const createLeadSchema = z.object({
   email: z.string().email(),
   source: z.enum(["Website", "Meta Ads", "Google Form", "Walk-in", "Referral"]),
   referrerName: z.string().optional(),
+  referralCode: z.string().optional(),
   destinationCountry: z.string().min(2),
   studyLevel: z.enum(["Undergraduate", "Postgraduate", "Foundation", "Diploma"]),
   intake: z.string().min(2),
@@ -67,7 +71,15 @@ const importLeadsSchema = z.object({
   assignedToId: z.string().optional(),
   branchId: z.string().optional(),
 });
-const docStatusSchema = z.object({ status: z.enum(["Missing", "Pending Review", "Verified"]) });
+const docStatusSchema = z.object({
+  status: z.enum(["Missing", "Pending Review", "Verified"]),
+  rejectionReason: z.string().optional(),
+});
+const createReferralCodeSchema = z.object({
+  code: z.string().min(3).max(24),
+  ownerName: z.string().min(2),
+  ownerStaffId: z.string().optional(),
+});
 
 const createUniSchema = z.object({
   name: z.string().min(2),
@@ -85,6 +97,7 @@ export class CrmController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly email: EmailService,
   ) {}
 
   @Get("leads")
@@ -129,6 +142,20 @@ export class CrmController {
         l.email.toLowerCase() === data.email.toLowerCase(),
     );
 
+    let resolvedReferrer = data.referrerName;
+    if (data.referralCode?.trim()) {
+      const refCode = await this.prisma.referralCode.findFirst({
+        where: { organizationId: user.organizationId, code: data.referralCode.trim().toUpperCase(), isActive: true },
+      });
+      if (refCode) {
+        resolvedReferrer = resolvedReferrer || refCode.ownerName;
+        await this.prisma.referralCode.update({
+          where: { id: refCode.id },
+          data: { usesCount: { increment: 1 } },
+        });
+      }
+    }
+
     const lead = await this.prisma.lead.create({
       data: {
         organizationId: user.organizationId,
@@ -137,7 +164,8 @@ export class CrmController {
         phone: data.phone,
         email: data.email.toLowerCase(),
         source: data.source,
-        referrerName: data.referrerName,
+        referrerName: resolvedReferrer,
+        referralCode: data.referralCode?.trim().toUpperCase() || null,
         destinationCountry: data.destinationCountry,
         studyLevel: data.studyLevel,
         intake: data.intake,
@@ -305,9 +333,19 @@ export class CrmController {
       return { ok: true, studentId: lead.convertedStudentId, student: stu };
     }
 
-    const count = await this.prisma.student.count({ where: { organizationId: user.organizationId } });
     const year = new Date().getUTCFullYear();
     const today = new Date().toISOString().slice(0, 10);
+    const branchOfficer =
+      (await this.prisma.staffMember.findFirst({
+        where: { organizationId: user.organizationId, branchId: lead.branchId, roleId: "admissions_officer", isActive: true },
+        orderBy: { activeWorkload: "asc" },
+      })) ??
+      (await this.prisma.staffMember.findFirst({
+        where: { organizationId: user.organizationId, branchId: lead.branchId, isActive: true },
+      }));
+    const branch = await this.prisma.branch.findUnique({ where: { id: lead.branchId } });
+    const assignedOfficerId = branchOfficer?.id ?? branch?.adminId ?? user.staffId;
+    const studentCode = `EDU-${year}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
 
     const result = await this.prisma.$transaction(async (tx) => {
       const student = await tx.student.create({
@@ -315,7 +353,7 @@ export class CrmController {
           organizationId: user.organizationId,
           branchId: lead.branchId,
           leadId: lead.id,
-          studentCode: `EDU-${year}-${String(101 + count).padStart(3, "0")}`,
+          studentCode,
           fullName: lead.fullName,
           phone: lead.phone,
           email: lead.email,
@@ -323,7 +361,7 @@ export class CrmController {
           studyLevel: lead.studyLevel,
           academicBackground: "Converted from CRM Lead · Pending academic review",
           counsellorId: lead.assignedToId,
-          officerId: "stf-5",
+          officerId: assignedOfficerId,
           status: "Active",
           documents: {
             create: [
@@ -387,7 +425,29 @@ export class CrmController {
     const today = new Date().toISOString().slice(0, 10);
     await this.prisma.studentDocument.update({
       where: { id: docId },
-      data: { status: data.status, updatedAt: today },
+      data: {
+        status: data.status,
+        reviewedById: user.staffId,
+        rejectionReason: data.rejectionReason ?? null,
+        updatedAt: today,
+      },
+    });
+    await this.audit.notify({
+      organizationId: user.organizationId,
+      audience: "student",
+      targetStudentId: studentId,
+      category: "Document",
+      title: `Document ${data.status}: ${doc.name}`,
+      message: data.rejectionReason ? `Note: ${data.rejectionReason}` : `Your ${doc.name} is now ${data.status}.`,
+      link: "/student-portal",
+    });
+    await this.email.sendEventEmail({
+      organizationId: user.organizationId,
+      eventType: "autoApplication",
+      toEmail: student.email,
+      subject: `Document ${data.status}: ${doc.name}`,
+      html: `<p>Hi ${student.fullName}, your document <strong>${doc.name}</strong> is now <strong>${data.status}</strong>.${data.rejectionReason ? `<br/>Note: ${data.rejectionReason}` : ""}</p>`,
+      category: "Document Review",
     });
 
     const refreshed = await this.prisma.student.findUnique({
@@ -448,6 +508,34 @@ export class CrmController {
     return this.prisma.lead.findMany({
       where: { ...branchWhere(user, branchId), source: "Referral" },
       orderBy: { createdAt: "desc" },
+    });
+  }
+
+  @Get("referral-codes")
+  @RequirePermissions("crm", "reports")
+  listReferralCodes(@CurrentUser() user: AuthUser) {
+    return this.prisma.referralCode.findMany({
+      where: { organizationId: user.organizationId },
+      orderBy: { createdAt: "desc" },
+    });
+  }
+
+  @Post("referral-codes")
+  @RequirePermissions("crm")
+  async createReferralCode(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const data = parseBody(createReferralCodeSchema, body);
+    const code = data.code.trim().toUpperCase();
+    const existing = await this.prisma.referralCode.findFirst({
+      where: { organizationId: user.organizationId, code },
+    });
+    if (existing) throw new ConflictException("Referral code already exists");
+    return this.prisma.referralCode.create({
+      data: {
+        organizationId: user.organizationId,
+        code,
+        ownerName: data.ownerName,
+        ownerStaffId: data.ownerStaffId ?? null,
+      },
     });
   }
 }

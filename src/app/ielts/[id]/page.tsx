@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Clock, CheckCircle2, ArrowLeft, Send } from "lucide-react";
@@ -67,25 +67,7 @@ export default function IeltsRunnerPage() {
       .catch((err) => store.pushToast((err as Error).message, "error"));
   }, [testId]);
 
-  useEffect(() => {
-    if (!test || result || secondsLeft <= 0) return;
-    const timer = window.setInterval(() => {
-      setSecondsLeft((s) => Math.max(0, s - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [test, result, secondsLeft > 0]);
-
-  const currentSection = test?.sections[activeSectionIdx];
-  const answeredCount = useMemo(
-    () => Object.values(answers).filter((v) => v.trim().length > 0).length,
-    [answers]
-  );
-  const totalQuestions = useMemo(
-    () => test?.sections.reduce((acc, s) => acc + s.questions.length, 0) ?? 0,
-    [test]
-  );
-
-  const handleSubmit = async () => {
+  const handleSubmit = useCallback(async () => {
     if (!test) return;
     setSubmitting(true);
     try {
@@ -112,7 +94,31 @@ export default function IeltsRunnerPage() {
     } finally {
       setSubmitting(false);
     }
-  };
+  }, [test, attemptId, answers, store]);
+
+  useEffect(() => {
+    if (!test || result || secondsLeft <= 0) return;
+    const timer = window.setInterval(() => {
+      setSecondsLeft((s) => {
+        if (s <= 1) {
+          if (!submitting && attemptId) void handleSubmit();
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [test, result, secondsLeft, submitting, attemptId, handleSubmit]);
+
+  const currentSection = test?.sections[activeSectionIdx];
+  const answeredCount = useMemo(
+    () => Object.values(answers).filter((v) => v.trim().length > 0).length,
+    [answers]
+  );
+  const totalQuestions = useMemo(
+    () => test?.sections.reduce((acc, s) => acc + s.questions.length, 0) ?? 0,
+    [test]
+  );
 
   if (!test) {
     return (
@@ -138,7 +144,7 @@ export default function IeltsRunnerPage() {
               {mm}:{ss}
             </span>
             <Link
-              href="/ielts"
+              href={store.currentRoleId === "student" ? "/student-portal" : "/ielts"}
               className="inline-flex items-center gap-1 rounded-lg border border-[#E8EAF1] bg-white px-3 py-1.5 text-xs font-medium text-[#182033]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -171,8 +177,11 @@ export default function IeltsRunnerPage() {
             ))}
           </div>
           <div className="mt-5 flex justify-end">
-            <Link href="/ielts" className="rounded-lg bg-[#6258D9] px-4 py-2 font-medium text-white">
-              View All Attempts
+            <Link
+              href={store.currentRoleId === "student" ? "/student-portal" : "/ielts"}
+              className="rounded-lg bg-[#6258D9] px-4 py-2 font-medium text-white"
+            >
+              {store.currentRoleId === "student" ? "Back to Student Portal" : "View All Attempts"}
             </Link>
           </div>
         </div>

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Module,
@@ -26,6 +27,7 @@ import {
 
 const createTestSchema = z.object({
   title: z.string().min(3),
+  category: z.enum(["IELTS Academic", "IELTS General", "PTE Academic", "English Test", "Custom Mock"]).default("IELTS Academic"),
   moduleType: z.enum(["Academic", "General Training"]).default("Academic"),
   description: z.string().min(3),
   durationMinutes: z.number().int().min(5).max(240).default(60),
@@ -159,6 +161,7 @@ export class IeltsController {
         organizationId: user.organizationId,
         branchId,
         title: data.title,
+        category: data.category ?? "IELTS Academic",
         moduleType: data.moduleType,
         description: data.description,
         durationMinutes: data.durationMinutes,
@@ -261,6 +264,7 @@ export class IeltsController {
       if (!stu) throw new BadRequestException("Selected student does not belong to your branch/organization");
     }
 
+    const deadlineAt = new Date(Date.now() + test.durationMinutes * 60_000);
     return this.prisma.ieltsAttempt.create({
       data: {
         organizationId: user.organizationId,
@@ -269,6 +273,7 @@ export class IeltsController {
         studentId,
         takenByStaffId: user.staffId,
         status: "In Progress",
+        deadlineAt,
         answers: {},
       },
       include: { test: { select: { id: true, title: true, moduleType: true } } },
@@ -298,6 +303,9 @@ export class IeltsController {
     }
     if (attempt.status !== "In Progress") {
       throw new BadRequestException("Attempt has already been submitted");
+    }
+    if (attempt.deadlineAt && Date.now() > attempt.deadlineAt.getTime() + 60_000) {
+      throw new BadRequestException("Mock test time limit exceeded");
     }
 
     const gradeSkill = (skill: "Listening" | "Reading"): number | null => {
@@ -386,7 +394,40 @@ export class IeltsController {
       detail: `Overall Band ${overallBand ?? "-"}`,
     });
 
+    if (updated.studentId) {
+      await this.audit.notify({
+        organizationId: user.organizationId,
+        audience: "student",
+        targetStudentId: updated.studentId,
+        category: "IELTS",
+        title: `IELTS Result Ready: ${attempt.test.title}`,
+        message: `Official Overall Band: ${overallBand ?? "-"}`,
+        link: "/student-portal",
+      });
+    }
+
     return updated;
+  }
+
+  @Delete("sections/:sectionId")
+  @RequirePermissions("lms_admin")
+  async deleteSection(@CurrentUser() user: AuthUser, @Param("sectionId") sectionId: string) {
+    const sec = await this.prisma.ieltsSection.findUnique({ where: { id: sectionId }, include: { test: true } });
+    if (!sec || sec.test.organizationId !== user.organizationId) throw new NotFoundException("Section not found");
+    await this.prisma.ieltsSection.delete({ where: { id: sectionId } });
+    return { ok: true };
+  }
+
+  @Delete("questions/:questionId")
+  @RequirePermissions("lms_admin")
+  async deleteQuestion(@CurrentUser() user: AuthUser, @Param("questionId") questionId: string) {
+    const q = await this.prisma.ieltsQuestion.findUnique({
+      where: { id: questionId },
+      include: { section: { include: { test: true } } },
+    });
+    if (!q || q.section.test.organizationId !== user.organizationId) throw new NotFoundException("Question not found");
+    await this.prisma.ieltsQuestion.delete({ where: { id: questionId } });
+    return { ok: true };
   }
 }
 

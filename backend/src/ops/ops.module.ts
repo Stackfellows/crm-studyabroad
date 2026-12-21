@@ -1,7 +1,9 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Module,
@@ -187,6 +189,18 @@ export class OpsController {
     if (data.status) patch.status = data.status;
     if (data.loggedMinutesAdd) {
       patch.loggedMinutes = existing.loggedMinutes + data.loggedMinutesAdd;
+      await this.prisma.taskTimeEntry.create({
+        data: {
+          organizationId: user.organizationId,
+          branchId: existing.branchId,
+          taskId: existing.id,
+          staffId: user.staffId,
+          minutes: data.loggedMinutesAdd,
+          note: "Manual time entry",
+          status: isTaskManager ? "Approved" : "Pending",
+          ...(isTaskManager ? { approvedById: user.staffId } : {}),
+        },
+      });
     }
     if (data.toggleTimer) {
       if (existing.timerRunningSince) {
@@ -196,6 +210,18 @@ export class OpsController {
         );
         patch.timerRunningSince = null;
         patch.loggedMinutes = (patch.loggedMinutes ?? existing.loggedMinutes) + elapsed;
+        await this.prisma.taskTimeEntry.create({
+          data: {
+            organizationId: user.organizationId,
+            branchId: existing.branchId,
+            taskId: existing.id,
+            staffId: user.staffId,
+            minutes: elapsed,
+            note: "Task timer session",
+            status: isTaskManager ? "Approved" : "Pending",
+            ...(isTaskManager ? { approvedById: user.staffId } : {}),
+          },
+        });
       } else {
         patch.timerRunningSince = new Date().toISOString();
       }
@@ -417,7 +443,19 @@ export class OpsController {
 
     const session = await this.prisma.attendanceSession.update({
       where: { id: existing.id },
-      data: { status: "Checked Out", checkOutAt: nowTime },
+      data: {
+        status: "Checked Out",
+        checkOutAt: nowTime,
+        ...(existing.checkInAt
+          ? (() => {
+              const [inH, inM] = existing.checkInAt.split(":").map(Number);
+              const [outH, outM] = nowTime.split(":").map(Number);
+              const totalMins = Math.max(0, outH * 60 + outM - (inH * 60 + inM) - 60);
+              const earlyMins = Math.max(0, 18 * 60 - (outH * 60 + outM));
+              return { workedHours: Number((totalMins / 60).toFixed(2)), earlyLeaveMinutes: earlyMins };
+            })()
+          : {}),
+      },
     });
     await this.audit.log({
       organizationId: user.organizationId,
@@ -545,6 +583,22 @@ export class OpsController {
   @RequirePermissions(...STAFF_ATTENDANCE_PERMS)
   async createLeaveRequest(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const data = parseBody(createLeaveSchema, body);
+    if (data.endDate < data.startDate) {
+      throw new BadRequestException("End date cannot be before start date");
+    }
+    const overlapping = await this.prisma.leaveRequest.findFirst({
+      where: {
+        organizationId: user.organizationId,
+        staffId: user.staffId,
+        status: { in: ["Pending", "Approved"] },
+        startDate: { lte: data.endDate },
+        endDate: { gte: data.startDate },
+      },
+    });
+    if (overlapping) {
+      throw new ConflictException("You already have an overlapping leave request for these dates");
+    }
+
     const created = await this.prisma.leaveRequest.create({
       data: {
         organizationId: user.organizationId,
@@ -576,18 +630,66 @@ export class OpsController {
     const data = parseBody(reviewLeaveSchema, body);
     const existing = await this.prisma.leaveRequest.findFirst({ where: { id, ...branchWhere(user) } });
     if (!existing) throw new NotFoundException("Leave request not found");
+    if (existing.staffId === user.staffId) {
+      throw new ForbiddenException("You cannot approve or reject your own leave request");
+    }
 
     const updated = await this.prisma.leaveRequest.update({
       where: { id },
       data: { status: data.status, reviewedById: user.staffId, reviewNote: data.reviewNote ?? "" },
     });
-    if (data.status === "Approved") {
+    const today = new Date().toISOString().slice(0, 10);
+    if (data.status === "Approved" && existing.startDate <= today && existing.endDate >= today) {
       await this.prisma.staffMember.update({
         where: { id: existing.staffId },
         data: { availability: "On Leave" },
       });
     }
     return updated;
+  }
+
+  @Delete("leave-requests/:id")
+  @RequirePermissions(...STAFF_ATTENDANCE_PERMS)
+  async cancelLeaveRequest(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    const existing = await this.prisma.leaveRequest.findFirst({
+      where: { id, organizationId: user.organizationId, staffId: user.staffId },
+    });
+    if (!existing) throw new NotFoundException("Leave request not found");
+    if (existing.status !== "Pending") {
+      throw new BadRequestException("Only pending leave requests can be cancelled");
+    }
+    await this.prisma.leaveRequest.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  // Task Time Entry Approvals
+  @Get("task-time-entries")
+  @RequirePermissions(...TASK_PERMS)
+  listTaskTimeEntries(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
+    return this.prisma.taskTimeEntry.findMany({
+      where: branchWhere(user, branchId),
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+  }
+
+  @Patch("task-time-entries/:id")
+  @RequirePermissions("operations", "hr_ops", "super_admin")
+  async reviewTaskTimeEntry(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Body() body: { status?: "Approved" | "Rejected" },
+  ) {
+    const status = body?.status;
+    if (status !== "Approved" && status !== "Rejected") {
+      throw new BadRequestException("Status must be Approved or Rejected");
+    }
+    const existing = await this.prisma.taskTimeEntry.findFirst({ where: { id, ...branchWhere(user) } });
+    if (!existing) throw new NotFoundException("Time entry not found");
+    return this.prisma.taskTimeEntry.update({
+      where: { id },
+      data: { status, approvedById: user.staffId },
+    });
   }
 
   // Employee Documents & Exit Checklist

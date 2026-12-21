@@ -15,9 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "EduPath CRM · Education Consultancy SaaS Demo",
+  title: "EduPath CRM · Education Consultancy Management System",
   description:
-    "Frontend-only demo for an Education Consultancy Management System (CRM, Admissions, Visa, Operations, Finance & Payroll).",
+    "Centralized Education Consultancy Management System (CRM, Admissions, Visa, LMS, IELTS, Operations, Finance & Payroll).",
 };
 
 export default function RootLayout({

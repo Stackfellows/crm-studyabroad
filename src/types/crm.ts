@@ -50,6 +50,8 @@ export interface StudentDocument {
   name: string;
   required: boolean;
   status: DocumentStatus;
+  fileKey?: string | null;
+  rejectionReason?: string | null;
   updatedAt: string;
 }
 

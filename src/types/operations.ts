@@ -118,7 +118,7 @@ export interface Expense {
   id: string;
   organizationId: string;
   title: string;
-  category: "Rent & Utilities" | "Marketing" | "Software" | "Travel" | "Office Supplies";
+  category: "Rent & Utilities" | "Marketing" | "Software" | "Travel" | "Office Supplies" | "Payroll";
   amount: number;
   date: string;
   status: "Recorded" | "Approved";

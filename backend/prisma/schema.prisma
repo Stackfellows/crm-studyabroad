@@ -15,11 +15,16 @@ model Organization {
   currency        String   @default("GBP")
   locale          String   @default("en-GB")
   tagline         String   @default("")
-  whatsappPreview Boolean  @default(false)
-  aiMockInsights  Boolean  @default(true)
-  receptionQueue  Boolean  @default(true)
-  payrollPreview  Boolean  @default(true)
-  createdAt       DateTime @default(now())
+  whatsappPreview       Boolean  @default(false)
+  aiMockInsights        Boolean  @default(true)
+  receptionQueue        Boolean  @default(true)
+  payrollPreview        Boolean  @default(true)
+  shiftStart            String   @default("09:00")
+  shiftEnd              String   @default("18:00")
+  graceMinutes          Int      @default(15)
+  breakMinutes          Int      @default(60)
+  blockUntrustedDevices Boolean  @default(false)
+  createdAt             DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   branches      Branch[]
@@ -134,6 +139,7 @@ model Lead {
   email              String
   source             String
   referrerName       String?
+  referralCode       String?
   destinationCountry String
   studyLevel         String
   intake             String
@@ -200,13 +206,15 @@ model Student {
 }
 
 model StudentDocument {
-  id        String   @id @default(cuid())
-  studentId String
-  name      String
-  required  Boolean  @default(true)
-  status    String   @default("Missing")
-  fileKey   String?
-  updatedAt String
+  id              String  @id @default(cuid())
+  studentId       String
+  name            String
+  required        Boolean @default(true)
+  status          String  @default("Missing")
+  fileKey         String?
+  reviewedById    String?
+  rejectionReason String?
+  updatedAt       String
 
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
@@ -339,15 +347,19 @@ model Visitor {
 }
 
 model AttendanceSession {
-  id                String   @id @default(cuid())
+  id                String  @id @default(cuid())
   organizationId    String
   branchId          String
   staffId           String
   date              String
-  status            String   @default("Not Checked In")
+  status            String  @default("Not Checked In")
   checkInAt         String?
   checkOutAt        String?
+  lateMinutes       Int     @default(0)
+  earlyLeaveMinutes Int     @default(0)
+  workedHours       Float   @default(0)
   correctionRequest String?
+  correctionStatus  String?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   branch       Branch       @relation(fields: [branchId], references: [id])
@@ -620,6 +632,7 @@ model IeltsMockTest {
   organizationId  String
   branchId        String
   title           String
+  category        String   @default("IELTS Academic")
   moduleType      String   @default("Academic")
   description     String
   durationMinutes Int      @default(165)
@@ -683,6 +696,7 @@ model IeltsAttempt {
   overallBand      Float?
   examinerFeedback String?
   startedAt        DateTime  @default(now())
+  deadlineAt       DateTime?
   submittedAt      DateTime?
   gradedAt         DateTime?
 
@@ -777,6 +791,8 @@ model EmailSetting {
   autoFollowUp    Boolean  @default(true)
   autoApplication Boolean  @default(true)
   autoPayroll     Boolean  @default(true)
+  autoLeave       Boolean  @default(true)
+  autoLms         Boolean  @default(true)
   updatedAt       DateTime @updatedAt
 }
 
@@ -791,4 +807,46 @@ model EmailLog {
   sentAt         DateTime @default(now())
 
   @@index([organizationId, sentAt])
+}
+
+model LeaveBalance {
+  id             String @id @default(cuid())
+  organizationId String
+  staffId        String
+  year           Int
+  leaveType      String
+  totalDays      Int
+  usedDays       Int    @default(0)
+
+  @@unique([staffId, year, leaveType])
+  @@index([organizationId, staffId])
+}
+
+model TaskTimeEntry {
+  id             String    @id @default(cuid())
+  organizationId String
+  branchId       String
+  taskId         String
+  staffId        String
+  minutes        Int
+  note           String    @default("")
+  status         String    @default("Pending")
+  approvedById   String?
+  createdAt      DateTime  @default(now())
+
+  @@index([organizationId, branchId, status])
+  @@index([staffId, createdAt])
+}
+
+model ReferralCode {
+  id             String   @id @default(cuid())
+  organizationId String
+  code           String
+  ownerName      String
+  ownerStaffId   String?
+  usesCount      Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  @@unique([organizationId, code])
 }

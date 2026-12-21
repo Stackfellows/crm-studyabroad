@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   FileText,
@@ -46,7 +45,6 @@ export default function StudentPortalPage() {
   const [uploadingDocId, setUploadingDocId] = useState<string | null>(null);
 
   const loadPortal = useCallback(async () => {
-    setLoading(true);
     try {
       const res = await apiJson<StudentPortalPayload>("/api/v1/student-portal/me");
       setData(res);
@@ -58,8 +56,21 @@ export default function StudentPortalPage() {
   }, []);
 
   useEffect(() => {
-    void loadPortal();
-  }, [loadPortal]);
+    let active = true;
+    void apiJson<StudentPortalPayload>("/api/v1/student-portal/me")
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch((err) => {
+        if (active) store.pushToast((err as Error).message, "error");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleUploadDoc = async (docId: string, file: File) => {
     setUploadingDocId(docId);
