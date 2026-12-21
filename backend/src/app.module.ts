@@ -13,7 +13,10 @@ import { AdmissionsModule } from "./admissions/admissions.module";
 import { OpsModule } from "./ops/ops.module";
 import { FinanceModule } from "./finance/finance.module";
 import { NotificationsModule } from "./notifications/notifications.module";
+import { EmailModule } from "./notifications/email.module";
 import { LmsModule } from "./lms/lms.module";
+import { IeltsModule } from "./ielts/ielts.module";
+import { StudentPortalModule } from "./student-portal/student-portal.module";
 import { InsightsModule } from "./insights/insights.module";
 import { IntegrationsModule } from "./integrations/integrations.module";
 import { BootstrapModule } from "./bootstrap/bootstrap.module";
@@ -34,7 +37,10 @@ import { StorageModule } from "./storage/storage.module";
     OpsModule,
     FinanceModule,
     NotificationsModule,
+    EmailModule,
     LmsModule,
+    IeltsModule,
+    StudentPortalModule,
     InsightsModule,
     IntegrationsModule,
     BootstrapModule,

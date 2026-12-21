@@ -142,6 +142,7 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
         accountant: "david.c@edupath.demo",
         hr_ops: "sana.q@edupath.demo",
         staff: "lucas.m@edupath.demo",
+        student: "hira.malik@student.demo",
       };
       void get()
         .loginWithPassword(staffEmailMap[roleId], "Password123!")

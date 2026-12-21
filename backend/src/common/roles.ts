@@ -8,7 +8,8 @@ export type RoleId =
   | "admissions_officer"
   | "accountant"
   | "hr_ops"
-  | "staff";
+  | "staff"
+  | "student";
 
 export interface RoleDefinition {
   id: RoleId;
@@ -89,6 +90,13 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     landingRoute: "/tasks",
     permissions: ["tasks", "attendance", "lms_learn"],
   },
+  student: {
+    id: "student",
+    label: "Student",
+    description: "Student self-service portal for documents, applications, fees, LMS, and IELTS mock tests.",
+    landingRoute: "/student-portal",
+    permissions: ["student_portal", "lms_learn"],
+  },
 };
 
 export const ROLE_LIST = Object.values(ROLES);
@@ -97,10 +105,14 @@ export function canAccessAllBranches(roleId: string): boolean {
   return roleId === "super_admin" || roleId === "owner_admin";
 }
 
-export function hasAnyPermission(roleId: string, required: string[]): boolean {
+export function hasAnyPermission(
+  roleId: string,
+  required: string[],
+  customPermissions: string[] = [],
+): boolean {
   if (required.length === 0) return true;
   const role = ROLES[roleId as RoleId];
-  if (!role) return false;
-  if (role.permissions.includes("all")) return true;
-  return required.some((perm) => role.permissions.includes(perm));
+  const merged = new Set([...(role?.permissions ?? []), ...customPermissions]);
+  if (merged.has("all")) return true;
+  return required.some((perm) => merged.has(perm));
 }

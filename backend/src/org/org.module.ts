@@ -54,6 +54,7 @@ const updateUserSchema = z.object({
   branchId: z.string().min(1).optional(),
   availability: z.enum(["Available", "In Meeting", "Busy", "On Leave"]).optional(),
   isActive: z.boolean().optional(),
+  customPermissions: z.array(z.string()).optional(),
 });
 
 @ApiTags("org")
@@ -248,6 +249,7 @@ export class OrgController {
         ...(data.branchId && canAccessAllBranches(user.roleId) ? { branchId: data.branchId } : {}),
         ...(data.availability ? { availability: data.availability } : {}),
         ...(typeof data.isActive === "boolean" ? { isActive: data.isActive } : {}),
+        ...(data.customPermissions ? { customPermissions: data.customPermissions } : {}),
       },
     });
     await this.audit.log({

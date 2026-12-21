@@ -21,18 +21,20 @@ const NAV_REQUIRED_PERMS: Record<string, string[]> = {
   "/universities": [],
   "/visa-cases": ["admissions", "students"],
   "/lms": [],
+  "/student-portal": ["student_portal"],
+  "/ielts": [],
   "/lms/admin": ["lms_admin"],
-  "/tasks": [],
+  "/tasks": ["tasks", "operations", "crm", "admissions"],
   "/reception": ["reception", "crm", "operations"],
-  "/staff": [],
-  "/attendance": [],
+  "/staff": ["operations", "crm", "admissions", "finance", "tasks"],
+  "/attendance": ["attendance", "operations", "tasks"],
   "/equipment": ["operations"],
   "/finance/overview": ["finance", "reports"],
   "/finance/fees": ["finance", "reports"],
   "/finance/expenses": ["finance", "reports"],
   "/payroll": ["payroll", "finance", "reports"],
   "/communications/whatsapp": ["crm", "all"],
-  "/notifications": [],
+  "/notifications": ["notifications", "crm", "admissions", "operations", "finance", "tasks"],
   "/reports": ["reports", "finance", "operations", "crm"],
   "/activity": ["all", "super_admin", "reports", "operations"],
   "/settings/organization": ["super_admin"],
@@ -41,10 +43,18 @@ const NAV_REQUIRED_PERMS: Record<string, string[]> = {
   "/settings/integrations": ["super_admin"],
 };
 
-function canSeeRoute(roleId: RoleId, href: string): boolean {
-  const perms = ROLES[roleId]?.permissions ?? [];
+function canSeeRoute(roleId: RoleId, href: string, customPermissions: string[] = []): boolean {
+  const perms = Array.from(new Set([...(ROLES[roleId]?.permissions ?? []), ...customPermissions]));
   if (perms.includes("all")) return true;
-  const req = NAV_REQUIRED_PERMS[href];
+  if (href === "/" || href === "/login") return true;
+  if (roleId === "student") {
+    return href === "/student-portal" || href.startsWith("/ielts/");
+  }
+  const matchedKey = Object.keys(NAV_REQUIRED_PERMS)
+    .sort((a, b) => b.length - a.length)
+    .find((route) => href === route || href.startsWith(route + "/"));
+  if (!matchedKey) return true;
+  const req = NAV_REQUIRED_PERMS[matchedKey];
   if (!req || req.length === 0) return true;
   return req.some((p) => perms.includes(p));
 }
@@ -74,14 +84,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const activeRole = ROLES[store.currentRoleId] ?? ROLES.staff;
   const activeUser = store.staff.find((s) => s.id === store.currentUserId) ?? store.staff[0];
+  const customPerms = activeUser?.customPermissions ?? [];
+  const routeAllowed = canSeeRoute(store.currentRoleId, pathname, customPerms);
+
+  useEffect(() => {
+    if (store.authChecked && store.authenticated && pathname !== "/login" && !routeAllowed) {
+      router.replace(activeRole.landingRoute);
+    }
+  }, [store.authChecked, store.authenticated, pathname, routeAllowed, activeRole.landingRoute, router]);
 
   const visibleGroups = useMemo(
     () =>
       NAV_GROUPS.map((g) => ({
         ...g,
-        items: g.items.filter((i) => canSeeRoute(store.currentRoleId, i.href)),
+        items: g.items.filter((i) => canSeeRoute(store.currentRoleId, i.href, customPerms)),
       })).filter((g) => g.items.length > 0),
-    [store.currentRoleId]
+    [store.currentRoleId, customPerms]
   );
 
   const searchResults = useMemo(() => {
@@ -99,8 +117,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .filter((c) => c.title.toLowerCase().includes(q))
       .slice(0, 2)
       .map((c) => ({ label: c.title, sub: `LMS · ${c.category}`, href: `/lms/courses/${c.id}` }));
-    return [...leadHits, ...studentHits, ...courseHits];
-  }, [globalQuery, store.leads, store.students, store.lmsCourses]);
+    return [...leadHits, ...studentHits, ...courseHits].filter((hit) =>
+      canSeeRoute(store.currentRoleId, hit.href)
+    );
+  }, [globalQuery, store.leads, store.students, store.lmsCourses, store.currentRoleId]);
 
   if (pathname === "/login") {
     return (
@@ -125,10 +145,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (store.authChecked && store.authenticated && !routeAllowed) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F5F6FA] p-6 text-center text-xs text-[#778096]">
+        <div className="rounded-xl border border-[#E8EAF1] bg-white px-6 py-5 shadow-sm">
+          <p className="text-sm font-semibold text-[#182033]">Access Restricted</p>
+          <p className="mt-1">
+            Your role ({activeRole.label}) does not have permission to view this page.
+          </p>
+          <Link
+            href={activeRole.landingRoute}
+            className="mt-4 inline-block rounded-lg bg-[#6258D9] px-4 py-2 font-medium text-white"
+          >
+            Go to {activeRole.label} Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const sidebarContent = (
     <div className="flex h-full flex-col bg-[#171A2B] text-white">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-4">
-        <Link href="/dashboard" className="flex items-center gap-2.5" onClick={() => setMobileOpen(false)}>
+        <Link href={activeRole.landingRoute} className="flex items-center gap-2.5" onClick={() => setMobileOpen(false)}>
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#6258D9] text-sm font-bold text-white">
             EP
           </div>

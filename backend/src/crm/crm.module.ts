@@ -46,6 +46,26 @@ const updateLeadSchema = z.object({
 });
 
 const addNoteSchema = z.object({ content: z.string().min(1) });
+const bulkAssignSchema = z.object({
+  leadIds: z.array(z.string().min(1)).min(1),
+  assignedToId: z.string().min(1),
+});
+const importLeadsSchema = z.object({
+  rows: z.array(
+    z.object({
+      fullName: z.string().min(2),
+      phone: z.string().min(5),
+      email: z.string().email(),
+      source: z.enum(["Website", "Meta Ads", "Google Form", "Walk-in", "Referral"]).default("Website"),
+      destinationCountry: z.string().min(2).default("United Kingdom"),
+      studyLevel: z.enum(["Undergraduate", "Postgraduate", "Foundation", "Diploma"]).default("Postgraduate"),
+      intake: z.string().min(2).default("Sep 2027"),
+      priority: z.enum(["Low", "Medium", "High", "Urgent"]).default("Medium"),
+    }),
+  ).min(1).max(200),
+  assignedToId: z.string().optional(),
+  branchId: z.string().optional(),
+});
 const docStatusSchema = z.object({ status: z.enum(["Missing", "Pending Review", "Verified"]) });
 
 const createUniSchema = z.object({
@@ -175,6 +195,82 @@ export class CrmController {
     return this.prisma.leadNote.create({
       data: { leadId: id, authorId: user.staffId, content: data.content.trim() },
     });
+  }
+
+  @Post("leads/bulk-assign")
+  @RequirePermissions("crm")
+  async bulkAssignLeads(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const data = parseBody(bulkAssignSchema, body);
+    const res = await this.prisma.lead.updateMany({
+      where: { id: { in: data.leadIds }, ...branchWhere(user) },
+      data: { assignedToId: data.assignedToId },
+    });
+    await this.audit.log({
+      organizationId: user.organizationId,
+      actorId: user.staffId,
+      action: "Bulk assigned leads",
+      entityType: "Lead",
+      entityLabel: `${res.count} leads`,
+      detail: `Assigned to ${data.assignedToId}`,
+    });
+    return { ok: true, updatedCount: res.count };
+  }
+
+  @Post("leads/import")
+  @RequirePermissions("crm")
+  async importLeads(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const data = parseBody(importLeadsSchema, body);
+    const branchId = resolveWriteBranch(user, data.branchId);
+    const existing = await this.prisma.lead.findMany({
+      where: { organizationId: user.organizationId },
+      select: { phone: true, email: true },
+    });
+    const seenPhones = new Set(existing.map((e) => e.phone.replace(/\s+/g, "")));
+    const seenEmails = new Set(existing.map((e) => e.email.toLowerCase()));
+
+    let created = 0;
+    let skippedDuplicates = 0;
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+
+    for (const row of data.rows) {
+      const normPhone = row.phone.replace(/\s+/g, "");
+      const normEmail = row.email.toLowerCase();
+      if (seenPhones.has(normPhone) || seenEmails.has(normEmail)) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      seenPhones.add(normPhone);
+      seenEmails.add(normEmail);
+      await this.prisma.lead.create({
+        data: {
+          organizationId: user.organizationId,
+          branchId,
+          fullName: row.fullName,
+          phone: row.phone,
+          email: normEmail,
+          source: row.source ?? "Website",
+          destinationCountry: row.destinationCountry ?? "United Kingdom",
+          studyLevel: row.studyLevel ?? "Postgraduate",
+          intake: row.intake ?? "Sep 2027",
+          status: "New",
+          priority: row.priority ?? "Medium",
+          assignedToId: data.assignedToId || user.staffId,
+          followUpAt: tomorrow,
+          notes: { create: [{ authorId: user.staffId, content: "Imported via CSV." }] },
+        },
+      });
+      created += 1;
+    }
+
+    await this.audit.log({
+      organizationId: user.organizationId,
+      actorId: user.staffId,
+      action: "Imported leads CSV",
+      entityType: "Lead",
+      entityLabel: `${created} created`,
+      detail: `${skippedDuplicates} duplicate(s) skipped`,
+    });
+    return { ok: true, created, skippedDuplicates };
   }
 
   @Post("leads/:id/convert")

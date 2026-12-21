@@ -24,6 +24,7 @@ import {
   Shield,
   BookOpen,
   PlayCircle,
+  Award,
 } from "lucide-react";
 
 export interface NavGroup {
@@ -58,7 +59,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Learning (LMS)",
     items: [
+      { href: "/student-portal", label: "Student Portal", icon: GraduationCap },
       { href: "/lms", label: "Learning Portal", icon: PlayCircle },
+      { href: "/ielts", label: "IELTS Mock Tests", icon: Award },
       { href: "/lms/admin", label: "LMS Admin Studio", icon: BookOpen },
     ],
   },

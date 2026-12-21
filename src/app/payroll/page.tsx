@@ -1,25 +1,54 @@
 "use client";
 
-import React from "react";
-import { Info } from "lucide-react";
+import React, { useState } from "react";
+import { Calculator, Download, Info } from "lucide-react";
+import { apiJson, IS_API_MODE } from "@/lib/api-client";
 import { useDemoStore } from "@/store/demo-store";
 import { PageHeader, StatusBadge } from "@/components/ui/primitives";
 
 export default function PayrollPage() {
   const store = useDemoStore();
+  const [calculating, setCalculating] = useState(false);
+
+  async function handleCalculate() {
+    if (!IS_API_MODE) return;
+    setCalculating(true);
+    try {
+      const res = await apiJson<{ updatedCount: number }>("/api/v1/payroll/calculate", { method: "POST" });
+      await store.refreshFromServer(store.activeBranchId);
+      store.pushToast(`Recalculated ${res.updatedCount} payroll rows from tasks & attendance`, "success");
+    } catch (err) {
+      store.pushToast((err as Error).message, "error");
+    } finally {
+      setCalculating(false);
+    }
+  }
 
   return (
     <div>
       <PageHeader
-        title="Payroll Preview (Illustrative)"
-        subtitle="Sample salary, allowances, deductions, bonus, and commission calculations — accountant must validate statutory rules in production"
+        title="Payroll Management"
+        subtitle="Calculated from attendance shift hours, verified task time, allowances, deductions & commissions"
         breadcrumbs={["Finance", "Payroll"]}
+        actions={
+          IS_API_MODE && (
+            <button
+              type="button"
+              disabled={calculating}
+              onClick={() => void handleCalculate()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#6258D9] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#5248C7] disabled:opacity-60"
+            >
+              <Calculator className="h-3.5 w-3.5" />
+              <span>{calculating ? "Calculating..." : "Calculate from Tasks & Attendance"}</span>
+            </button>
+          )
+        }
       />
 
-      <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#D99A28]/40 bg-[#D99A28]/10 px-4 py-2.5 text-xs font-medium text-[#8A5A00]">
+      <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#168B79]/30 bg-[#168B79]/10 px-4 py-2.5 text-xs font-medium text-[#168B79]">
         <Info className="h-4 w-4 shrink-0" />
         <span>
-          Illustrative Sample Calculations Only — Statutory tax, pension, and local payroll compliance rules are not active in this frontend demo.
+          Approving a payroll row locks it, generates a payslip number, and automatically records a Payroll Expense in Finance.
         </span>
       </div>
 
@@ -33,7 +62,7 @@ export default function PayrollPage() {
                 <th className="px-4 py-3 font-semibold">Allowances</th>
                 <th className="px-4 py-3 font-semibold">Bonus / Comm.</th>
                 <th className="px-4 py-3 font-semibold">Deductions / Adv.</th>
-                <th className="px-4 py-3 font-semibold">Net Preview</th>
+                <th className="px-4 py-3 font-semibold">Net Pay</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold">Action</th>
               </tr>
@@ -62,15 +91,26 @@ export default function PayrollPage() {
                       <StatusBadge label={row.status} />
                     </td>
                     <td className="px-4 py-3">
-                      {row.status !== "Approved Preview" && (
-                        <button
-                          type="button"
-                          onClick={() => store.approvePayrollRow(row.id)}
-                          className="rounded border border-[#E8EAF1] px-2.5 py-1 font-medium text-[#182033] hover:bg-[#F5F6FA]"
-                        >
-                          Approve Preview
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {row.status !== "Approved Preview" && (
+                          <button
+                            type="button"
+                            onClick={() => store.approvePayrollRow(row.id)}
+                            className="rounded border border-[#E8EAF1] px-2.5 py-1 font-medium text-[#182033] hover:bg-[#F5F6FA]"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {IS_API_MODE && (
+                          <a
+                            href={`/api/v1/payroll/${row.id}/payslip.pdf`}
+                            className="inline-flex items-center gap-1 rounded bg-[#6258D9]/10 px-2.5 py-1 font-medium text-[#6258D9] hover:bg-[#6258D9]/20"
+                          >
+                            <Download className="h-3 w-3" />
+                            PDF
+                          </a>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

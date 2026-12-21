@@ -22,6 +22,33 @@ import {
   resolveWriteBranch,
 } from "../common/auth.utils";
 
+const createLeaveSchema = z.object({
+  leaveType: z.enum(["Annual", "Sick", "Casual", "Emergency"]),
+  startDate: z.string().min(4),
+  endDate: z.string().min(4),
+  reason: z.string().min(2),
+});
+
+const reviewLeaveSchema = z.object({
+  status: z.enum(["Approved", "Rejected"]),
+  reviewNote: z.string().default(""),
+});
+
+const createEmpDocSchema = z.object({
+  title: z.string().min(2),
+  docType: z.enum(["Contract", "ID / Passport", "Qualification", "Offer Letter", "Other"]),
+  fileName: z.string().min(1),
+});
+
+const exitChecklistSchema = z.object({
+  cleared: z.boolean(),
+  notes: z.string().default(""),
+});
+
+const trustDeviceSchema = z.object({
+  isTrusted: z.boolean(),
+});
+
 const createTaskSchema = z.object({
   title: z.string().min(2),
   description: z.string().default(""),
@@ -451,6 +478,132 @@ export class OpsController {
       detail: `Condition: ${data.condition}`,
     });
     return updated;
+  }
+
+  // Leave Requests & Approvals
+  @Get("leave-requests")
+  listLeaveRequests(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
+    return this.prisma.leaveRequest.findMany({
+      where: branchWhere(user, branchId),
+      orderBy: { createdAt: "desc" },
+    });
+  }
+
+  @Post("leave-requests")
+  async createLeaveRequest(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const data = parseBody(createLeaveSchema, body);
+    const created = await this.prisma.leaveRequest.create({
+      data: {
+        organizationId: user.organizationId,
+        branchId: user.branchId,
+        staffId: user.staffId,
+        leaveType: data.leaveType,
+        startDate: data.startDate,
+        endDate: data.endDate,
+        reason: data.reason,
+      },
+    });
+    await this.audit.notify({
+      organizationId: user.organizationId,
+      category: "HR",
+      title: `Leave request: ${user.fullName}`,
+      message: `${data.leaveType} leave (${data.startDate} to ${data.endDate})`,
+      link: "/attendance",
+    });
+    return created;
+  }
+
+  @Patch("leave-requests/:id")
+  @RequirePermissions("operations", "hr_ops", "super_admin")
+  async reviewLeaveRequest(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    const data = parseBody(reviewLeaveSchema, body);
+    const existing = await this.prisma.leaveRequest.findFirst({ where: { id, ...branchWhere(user) } });
+    if (!existing) throw new NotFoundException("Leave request not found");
+
+    const updated = await this.prisma.leaveRequest.update({
+      where: { id },
+      data: { status: data.status, reviewedById: user.staffId, reviewNote: data.reviewNote ?? "" },
+    });
+    if (data.status === "Approved") {
+      await this.prisma.staffMember.update({
+        where: { id: existing.staffId },
+        data: { availability: "On Leave" },
+      });
+    }
+    return updated;
+  }
+
+  // Employee Documents & Exit Checklist
+  @Get("staff/:id/documents")
+  @RequirePermissions("operations", "hr_ops", "super_admin")
+  listEmployeeDocs(@CurrentUser() user: AuthUser, @Param("id") staffId: string) {
+    return this.prisma.employeeDocument.findMany({
+      where: { organizationId: user.organizationId, staffId },
+      orderBy: { uploadedAt: "desc" },
+    });
+  }
+
+  @Post("staff/:id/documents")
+  @RequirePermissions("operations", "hr_ops", "super_admin")
+  addEmployeeDoc(@CurrentUser() user: AuthUser, @Param("id") staffId: string, @Body() body: unknown) {
+    const data = parseBody(createEmpDocSchema, body);
+    return this.prisma.employeeDocument.create({
+      data: {
+        organizationId: user.organizationId,
+        staffId,
+        title: data.title,
+        docType: data.docType,
+        fileName: data.fileName,
+      },
+    });
+  }
+
+  @Post("staff/:id/exit-checklist")
+  @RequirePermissions("operations", "hr_ops", "super_admin")
+  async updateExitChecklist(@CurrentUser() user: AuthUser, @Param("id") staffId: string, @Body() body: unknown) {
+    const data = parseBody(exitChecklistSchema, body);
+    const staff = await this.prisma.staffMember.findFirst({
+      where: { id: staffId, organizationId: user.organizationId },
+    });
+    if (!staff) throw new NotFoundException("Staff member not found");
+
+    const updated = await this.prisma.staffMember.update({
+      where: { id: staffId },
+      data: { exitChecklistCleared: data.cleared, exitChecklistNotes: data.notes ?? "" },
+    });
+    await this.audit.log({
+      organizationId: user.organizationId,
+      actorId: user.staffId,
+      action: "Updated exit equipment checklist",
+      entityType: "HR",
+      entityLabel: staff.fullName,
+      detail: data.cleared ? "Cleared" : "Pending return",
+    });
+    return { ok: true, exitChecklistCleared: updated.exitChecklistCleared, exitChecklistNotes: updated.exitChecklistNotes };
+  }
+
+  // Device Login History
+  @Get("devices")
+  @RequirePermissions("operations", "super_admin")
+  listDevices(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
+    return this.prisma.deviceLoginLog.findMany({
+      where: branchWhere(user, branchId),
+      orderBy: { loggedInAt: "desc" },
+      take: 100,
+    });
+  }
+
+  @Patch("devices/:id/trust")
+  @RequirePermissions("operations", "super_admin")
+  async toggleDeviceTrust(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() body: unknown) {
+    const data = parseBody(trustDeviceSchema, body);
+    const existing = await this.prisma.deviceLoginLog.findFirst({ where: { id, ...branchWhere(user) } });
+    if (!existing) throw new NotFoundException("Device log not found");
+    return this.prisma.deviceLoginLog.update({ where: { id }, data: { isTrusted: data.isTrusted } });
   }
 }
 

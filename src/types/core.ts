@@ -8,7 +8,8 @@ export type RoleId =
   | "admissions_officer"
   | "accountant"
   | "hr_ops"
-  | "staff";
+  | "staff"
+  | "student";
 
 export interface Branch {
   id: string;
@@ -55,4 +56,7 @@ export interface StaffMember {
   availability: "Available" | "In Meeting" | "Busy" | "On Leave";
   activeWorkload: number;
   avatarInitials: string;
+  customPermissions?: string[];
+  exitChecklistCleared?: boolean;
+  exitChecklistNotes?: string | null;
 }

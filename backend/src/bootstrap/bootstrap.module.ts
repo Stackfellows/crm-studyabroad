@@ -28,6 +28,55 @@ export class BootstrapController {
 
   @Get("v1/bootstrap")
   async bootstrap(@CurrentUser() user: AuthUser, @Query("branchId") requestedBranchId?: string) {
+    if (user.userType === "student" || user.roleId === "student") {
+      const [org, branch] = await Promise.all([
+        this.prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId } }),
+        this.prisma.branch.findUniqueOrThrow({ where: { id: user.branchId } }),
+      ]);
+      return {
+        organization: {
+          id: org.id,
+          name: org.name,
+          code: org.code,
+          timezone: org.timezone,
+          currency: org.currency,
+          locale: org.locale,
+          tagline: org.tagline,
+          featureFlags: {
+            whatsappPreview: org.whatsappPreview,
+            aiMockInsights: org.aiMockInsights,
+            receptionQueue: org.receptionQueue,
+            payrollPreview: org.payrollPreview,
+          },
+        },
+        branches: [branch],
+        activeBranchId: branch.id,
+        currentRoleId: "student",
+        currentUserId: user.studentId ?? user.staffId,
+        canAccessAllBranches: false,
+        staff: [],
+        leads: [],
+        students: [],
+        universities: [],
+        applications: [],
+        visaCases: [],
+        tasks: [],
+        visitors: [],
+        attendance: [],
+        equipment: [],
+        feeAgreements: [],
+        payments: [],
+        expenses: [],
+        payroll: [],
+        notifications: [],
+        activity: [],
+        lmsCourses: [],
+        lmsProgress: [],
+        templates: [],
+        automationLogs: [],
+      };
+    }
+
     const allBranches = canAccessAllBranches(user.roleId);
     const activeBranchId = allBranches
       ? requestedBranchId && requestedBranchId !== "all"
