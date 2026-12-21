@@ -34,7 +34,11 @@ interface IeltsSection {
   title: string;
   instructions: string;
   passageOrPrompt: string;
+  audioFileKey?: string | null;
+  imageFileKey?: string | null;
   durationMinutes: number;
+  prepSeconds?: number;
+  speakSeconds?: number;
   questions: IeltsQuestion[];
 }
 
@@ -55,10 +59,15 @@ interface IeltsAttempt {
   studentId?: string | null;
   takenByStaffId: string;
   status: string;
+  answers?: Record<string, string>;
+  speakingAudioKeys?: Record<string, string> | null;
+  rawScores?: { listeningCorrect?: number; listeningTotal?: number; readingCorrect?: number; readingTotal?: number } | null;
   listeningBand?: number | null;
   readingBand?: number | null;
   writingBand?: number | null;
   speakingBand?: number | null;
+  writingCriteria?: { taskResponse: number; coherence: number; lexical: number; grammar: number } | null;
+  speakingCriteria?: { fluency: number; lexical: number; grammar: number; pronunciation: number } | null;
   overallBand?: number | null;
   examinerFeedback?: string | null;
   startedAt: string;
@@ -89,18 +98,30 @@ export default function IeltsPage() {
   const [newDuration, setNewDuration] = useState("45");
 
   const [gradingAttempt, setGradingAttempt] = useState<IeltsAttempt | null>(null);
+  const [speakingAudioUrls, setSpeakingAudioUrls] = useState<Record<string, string>>({});
   const [gradeForm, setGradeForm] = useState({
-    writingBand: "7.0",
-    speakingBand: "7.0",
+    writingTask: "7.0",
+    writingCoherence: "7.0",
+    writingLexical: "7.0",
+    writingGrammar: "7.0",
+    speakingFluency: "7.0",
+    speakingLexical: "7.0",
+    speakingGrammar: "7.0",
+    speakingPronunciation: "7.0",
     examinerFeedback: "",
   });
 
   const [builderTest, setBuilderTest] = useState<IeltsMockTest | null>(null);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [secForm, setSecForm] = useState({
     skill: "Reading" as "Listening" | "Reading" | "Writing" | "Speaking",
     title: "",
     passageOrPrompt: "",
-    durationMinutes: "20",
+    durationMinutes: "60",
+    audioFileKey: "",
+    imageFileKey: "",
+    prepSeconds: "60",
+    speakSeconds: "120",
   });
   const [qForm, setQForm] = useState({
     sectionId: "",
@@ -192,6 +213,38 @@ export default function IeltsPage() {
     }
   };
 
+  async function uploadSectionMedia(file: File, kind: "audio" | "image") {
+    setUploadingMedia(true);
+    try {
+      const target = await apiJson<{ key: string; uploadUrl: string; headers: Record<string, string> }>(
+        "/api/v1/ielts/upload-url",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            kind,
+            fileName: file.name,
+            mimeType: file.type || (kind === "audio" ? "audio/mpeg" : "image/png"),
+            sizeBytes: file.size,
+          }),
+        }
+      );
+      const putRes = await fetch(target.uploadUrl, {
+        method: "PUT",
+        headers: target.headers,
+        body: file,
+        credentials: "include",
+      });
+      if (!putRes.ok) throw new Error(`Upload failed (${putRes.status})`);
+      if (kind === "audio") setSecForm((f) => ({ ...f, audioFileKey: target.key }));
+      else setSecForm((f) => ({ ...f, imageFileKey: target.key }));
+      store.pushToast(`${kind === "audio" ? "Audio" : "Image"} uploaded`, "success");
+    } catch (err) {
+      store.pushToast((err as Error).message, "error");
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
   const handleGradeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!gradingAttempt) return;
@@ -199,12 +252,22 @@ export default function IeltsPage() {
       await apiJson(`/api/v1/ielts/attempts/${gradingAttempt.id}/grade`, {
         method: "POST",
         body: JSON.stringify({
-          writingBand: Number(gradeForm.writingBand),
-          speakingBand: Number(gradeForm.speakingBand),
+          writingCriteria: {
+            taskResponse: Number(gradeForm.writingTask),
+            coherence: Number(gradeForm.writingCoherence),
+            lexical: Number(gradeForm.writingLexical),
+            grammar: Number(gradeForm.writingGrammar),
+          },
+          speakingCriteria: {
+            fluency: Number(gradeForm.speakingFluency),
+            lexical: Number(gradeForm.speakingLexical),
+            grammar: Number(gradeForm.speakingGrammar),
+            pronunciation: Number(gradeForm.speakingPronunciation),
+          },
           examinerFeedback: gradeForm.examinerFeedback,
         }),
       });
-      store.pushToast("Band scores saved", "success");
+      store.pushToast("Official 4-criteria band scores saved", "success");
       setGradingAttempt(null);
       await loadData();
     } catch (err) {
@@ -396,22 +459,50 @@ export default function IeltsPage() {
                       <StatusBadge label={a.status} />
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {canAdmin && a.status !== "In Progress" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setGradingAttempt(a);
-                            setGradeForm({
-                              writingBand: String(a.writingBand ?? 7.0),
-                              speakingBand: String(a.speakingBand ?? 7.0),
-                              examinerFeedback: a.examinerFeedback ?? "",
-                            });
-                          }}
-                          className="rounded-lg border border-[#E8EAF1] px-2.5 py-1 font-medium text-[#182033] hover:bg-[#F5F6FA]"
-                        >
-                          {a.status === "Graded" ? "Edit Bands" : "Grade W/S"}
-                        </button>
-                      )}
+                      <div className="inline-flex items-center gap-1.5">
+                        {a.status === "Graded" && (
+                          <a
+                            href={`/api/v1/ielts/attempts/${a.id}/trf.pdf`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-lg border border-[#168B79]/40 bg-[#168B79]/10 px-2.5 py-1 font-medium text-[#168B79] hover:bg-[#168B79]/20"
+                          >
+                            TRF PDF
+                          </a>
+                        )}
+                        {canAdmin && a.status !== "In Progress" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGradingAttempt(a);
+                              const wc = a.writingCriteria;
+                              const sc = a.speakingCriteria;
+                              setGradeForm({
+                                writingTask: String(wc?.taskResponse ?? a.writingBand ?? 7.0),
+                                writingCoherence: String(wc?.coherence ?? a.writingBand ?? 7.0),
+                                writingLexical: String(wc?.lexical ?? a.writingBand ?? 7.0),
+                                writingGrammar: String(wc?.grammar ?? a.writingBand ?? 7.0),
+                                speakingFluency: String(sc?.fluency ?? a.speakingBand ?? 7.0),
+                                speakingLexical: String(sc?.lexical ?? a.speakingBand ?? 7.0),
+                                speakingGrammar: String(sc?.grammar ?? a.speakingBand ?? 7.0),
+                                speakingPronunciation: String(sc?.pronunciation ?? a.speakingBand ?? 7.0),
+                                examinerFeedback: a.examinerFeedback ?? "",
+                              });
+                              setSpeakingAudioUrls({});
+                              if (a.speakingAudioKeys) {
+                                Object.entries(a.speakingAudioKeys).forEach(([qId, key]) => {
+                                  void apiJson<{ url: string }>(`/api/v1/ielts/files/url?key=${encodeURIComponent(key)}`)
+                                    .then((res) => setSpeakingAudioUrls((prev) => ({ ...prev, [qId]: res.url })))
+                                    .catch(() => {});
+                                });
+                              }
+                            }}
+                            className="rounded-lg border border-[#E8EAF1] px-2.5 py-1 font-medium text-[#182033] hover:bg-[#F5F6FA]"
+                          >
+                            {a.status === "Graded" ? "Edit Bands" : "Grade W/S"}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -488,36 +579,76 @@ export default function IeltsPage() {
       <Dialog
         open={Boolean(gradingAttempt)}
         onClose={() => setGradingAttempt(null)}
-        title="Examiner Band Grading"
+        title="Official 4-Criteria Examiner Grading"
         subtitle={gradingAttempt?.test.title}
       >
         <form onSubmit={(e) => void handleGradeSubmit(e)} className="space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block font-medium">Writing Band (0–9)</label>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                max="9"
-                value={gradeForm.writingBand}
-                onChange={(e) => setGradeForm({ ...gradeForm, writingBand: e.target.value })}
-                className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2"
-              />
+          {Object.keys(speakingAudioUrls).length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-[#E8EAF1] bg-[#F5F6FA] p-3">
+              <div className="font-semibold text-[#182033]">Candidate Speaking Recordings</div>
+              {Object.entries(speakingAudioUrls).map(([qId, url], idx) => (
+                <div key={qId} className="space-y-1">
+                  <div className="text-[11px] text-[#778096]">Prompt #{idx + 1}</div>
+                  <audio controls src={url} className="h-8 w-full" />
+                </div>
+              ))}
             </div>
-            <div>
-              <label className="mb-1 block font-medium">Speaking Band (0–9)</label>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                max="9"
-                value={gradeForm.speakingBand}
-                onChange={(e) => setGradeForm({ ...gradeForm, speakingBand: e.target.value })}
-                className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2"
-              />
+          )}
+
+          <div className="rounded-xl border border-[#E8EAF1] p-3">
+            <div className="mb-2 flex items-center justify-between font-semibold text-[#182033]">
+              <span>Writing Rubric (0–9)</span>
+              <span className="text-[#6258D9]">
+                Avg: {(Math.round(((Number(gradeForm.writingTask) + Number(gradeForm.writingCoherence) + Number(gradeForm.writingLexical) + Number(gradeForm.writingGrammar)) / 4) * 2) / 2).toFixed(1)}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="text-[11px] text-[#778096]">Task Achievement / Response</span>
+                <input type="number" step="0.5" min="0" max="9" value={gradeForm.writingTask} onChange={(e) => setGradeForm({ ...gradeForm, writingTask: e.target.value })} className="mt-0.5 w-full rounded border border-[#E8EAF1] px-2 py-1" />
+              </label>
+              <label className="block">
+                <span className="text-[11px] text-[#778096]">Coherence & Cohesion</span>
+                <input type="number" step="0.5" min="0" max="9" value={gradeForm.writingCoherence} onChange={(e) => setGradeForm({ ...gradeForm, writingCoherence: e.target.value })} className="mt-0.5 w-full rounded border border-[#E8EAF1] px-2 py-1" />
+              </label>
+              <label className="block">
+                <span className="text-[11px] text-[#778096]">Lexical Resource</span>
+                <input type="number" step="0.5" min="0" max="9" value={gradeForm.writingLexical} onChange={(e) => setGradeForm({ ...gradeForm, writingLexical: e.target.value })} className="mt-0.5 w-full rounded border border-[#E8EAF1] px-2 py-1" />
+              </label>
+              <label className="block">
+                <span className="text-[11px] text-[#778096]">Grammatical Range & Accuracy</span>
+                <input type="number" step="0.5" min="0" max="9" value={gradeForm.writingGrammar} onChange={(e) => setGradeForm({ ...gradeForm, writingGrammar: e.target.value })} className="mt-0.5 w-full rounded border border-[#E8EAF1] px-2 py-1" />
+              </label>
             </div>
           </div>
+
+          <div className="rounded-xl border border-[#E8EAF1] p-3">
+            <div className="mb-2 flex items-center justify-between font-semibold text-[#182033]">
+              <span>Speaking Rubric (0–9)</span>
+              <span className="text-[#168B79]">
+                Avg: {(Math.round(((Number(gradeForm.speakingFluency) + Number(gradeForm.speakingLexical) + Number(gradeForm.speakingGrammar) + Number(gradeForm.speakingPronunciation)) / 4) * 2) / 2).toFixed(1)}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="text-[11px] text-[#778096]">Fluency & Coherence</span>
+                <input type="number" step="0.5" min="0" max="9" value={gradeForm.speakingFluency} onChange={(e) => setGradeForm({ ...gradeForm, speakingFluency: e.target.value })} className="mt-0.5 w-full rounded border border-[#E8EAF1] px-2 py-1" />
+              </label>
+              <label className="block">
+                <span className="text-[11px] text-[#778096]">Lexical Resource</span>
+                <input type="number" step="0.5" min="0" max="9" value={gradeForm.speakingLexical} onChange={(e) => setGradeForm({ ...gradeForm, speakingLexical: e.target.value })} className="mt-0.5 w-full rounded border border-[#E8EAF1] px-2 py-1" />
+              </label>
+              <label className="block">
+                <span className="text-[11px] text-[#778096]">Grammatical Range & Accuracy</span>
+                <input type="number" step="0.5" min="0" max="9" value={gradeForm.speakingGrammar} onChange={(e) => setGradeForm({ ...gradeForm, speakingGrammar: e.target.value })} className="mt-0.5 w-full rounded border border-[#E8EAF1] px-2 py-1" />
+              </label>
+              <label className="block">
+                <span className="text-[11px] text-[#778096]">Pronunciation</span>
+                <input type="number" step="0.5" min="0" max="9" value={gradeForm.speakingPronunciation} onChange={(e) => setGradeForm({ ...gradeForm, speakingPronunciation: e.target.value })} className="mt-0.5 w-full rounded border border-[#E8EAF1] px-2 py-1" />
+              </label>
+            </div>
+          </div>
+
           <div>
             <label className="mb-1 block font-medium">Examiner Feedback</label>
             <textarea
@@ -557,10 +688,14 @@ export default function IeltsPage() {
                       title: secForm.title,
                       passageOrPrompt: secForm.passageOrPrompt,
                       durationMinutes: Number(secForm.durationMinutes) || 20,
+                      audioFileKey: secForm.audioFileKey || null,
+                      imageFileKey: secForm.imageFileKey || null,
+                      prepSeconds: secForm.skill === "Speaking" ? Number(secForm.prepSeconds) || 60 : 0,
+                      speakSeconds: secForm.skill === "Speaking" ? Number(secForm.speakSeconds) || 120 : 0,
                     }),
                   });
                   store.pushToast("Section added", "success");
-                  setSecForm({ ...secForm, title: "", passageOrPrompt: "" });
+                  setSecForm({ ...secForm, title: "", passageOrPrompt: "", audioFileKey: "", imageFileKey: "" });
                   setQForm((f) => ({ ...f, sectionId: created.id }));
                   await loadData();
                   setBuilderTest((prev) =>
@@ -573,10 +708,14 @@ export default function IeltsPage() {
               className="space-y-2 rounded-xl border border-[#E8EAF1] bg-[#F5F6FA] p-3"
             >
               <div className="font-semibold text-[#182033]">1. Add Skill Section</div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-4 gap-2">
                 <select
                   value={secForm.skill}
-                  onChange={(e) => setSecForm({ ...secForm, skill: e.target.value as "Listening" | "Reading" | "Writing" | "Speaking" })}
+                  onChange={(e) => {
+                    const sk = e.target.value as "Listening" | "Reading" | "Writing" | "Speaking";
+                    const defDur = sk === "Listening" ? "30" : sk === "Speaking" ? "15" : "60";
+                    setSecForm({ ...secForm, skill: sk, durationMinutes: defDur });
+                  }}
                   className="rounded-lg border border-[#E8EAF1] bg-white px-2 py-1.5"
                 >
                   <option value="Listening">Listening</option>
@@ -591,6 +730,16 @@ export default function IeltsPage() {
                   onChange={(e) => setSecForm({ ...secForm, title: e.target.value })}
                   className="col-span-2 rounded-lg border border-[#E8EAF1] bg-white px-2.5 py-1.5"
                 />
+                <input
+                  type="number"
+                  min="1"
+                  max="120"
+                  title="Section duration (minutes)"
+                  value={secForm.durationMinutes}
+                  onChange={(e) => setSecForm({ ...secForm, durationMinutes: e.target.value })}
+                  placeholder="Mins"
+                  className="rounded-lg border border-[#E8EAF1] bg-white px-2 py-1.5"
+                />
               </div>
               <textarea
                 rows={2}
@@ -599,8 +748,46 @@ export default function IeltsPage() {
                 onChange={(e) => setSecForm({ ...secForm, passageOrPrompt: e.target.value })}
                 className="w-full rounded-lg border border-[#E8EAF1] bg-white p-2"
               />
-              <button type="submit" className="rounded-lg bg-[#6258D9] px-3 py-1.5 font-medium text-white">
-                + Add Section
+              <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                {secForm.skill === "Listening" && (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-[#E8EAF1] bg-white px-2.5 py-1">
+                    <span>{secForm.audioFileKey ? "Audio attached ✓" : "Upload Audio (MP3/WAV)"}</span>
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void uploadSectionMedia(f, "audio");
+                      }}
+                    />
+                  </label>
+                )}
+                {(secForm.skill === "Writing" || secForm.skill === "Listening") && (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-[#E8EAF1] bg-white px-2.5 py-1">
+                    <span>{secForm.imageFileKey ? "Diagram/Chart attached ✓" : "Upload Chart/Map Image"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void uploadSectionMedia(f, "image");
+                      }}
+                    />
+                  </label>
+                )}
+                {secForm.skill === "Speaking" && (
+                  <div className="flex items-center gap-2">
+                    <span>Prep (s):</span>
+                    <input type="number" min="0" max="300" value={secForm.prepSeconds} onChange={(e) => setSecForm({ ...secForm, prepSeconds: e.target.value })} className="w-16 rounded border border-[#E8EAF1] bg-white px-2 py-1" />
+                    <span>Speak (s):</span>
+                    <input type="number" min="0" max="600" value={secForm.speakSeconds} onChange={(e) => setSecForm({ ...secForm, speakSeconds: e.target.value })} className="w-16 rounded border border-[#E8EAF1] bg-white px-2 py-1" />
+                  </div>
+                )}
+              </div>
+              <button type="submit" disabled={uploadingMedia} className="rounded-lg bg-[#6258D9] px-3 py-1.5 font-medium text-white disabled:opacity-60">
+                {uploadingMedia ? "Uploading..." : "+ Add Section"}
               </button>
             </form>
 

@@ -657,7 +657,10 @@ model IeltsSection {
   instructions    String
   passageOrPrompt String
   audioFileKey    String?
+  imageFileKey    String?
   durationMinutes Int     @default(30)
+  prepSeconds     Int     @default(0)
+  speakSeconds    Int     @default(0)
   orderIndex      Int     @default(0)
 
   test      IeltsMockTest   @relation(fields: [testId], references: [id], onDelete: Cascade)
@@ -689,10 +692,14 @@ model IeltsAttempt {
   takenByStaffId   String
   status           String    @default("In Progress")
   answers          Json      @default("{}")
+  speakingAudioKeys Json?
+  rawScores        Json?
   listeningBand    Float?
   readingBand      Float?
   writingBand      Float?
   speakingBand     Float?
+  writingCriteria  Json?
+  speakingCriteria Json?
   overallBand      Float?
   examinerFeedback String?
   startedAt        DateTime  @default(now())
