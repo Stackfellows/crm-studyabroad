@@ -29,7 +29,7 @@ export function CreateLeadDialog({
     intake: "Sep 2027",
     priority: "High" as Priority,
     assignedToId: "stf-4",
-    followUpAt: "2026-12-08",
+    followUpAt: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
   });
 
   const liveDuplicate = useMemo(() => {

@@ -23,10 +23,17 @@ export function DashboardCharts() {
   const store = useDemoStore();
 
   const funnelData = useMemo(() => {
-    const stages = ["New", "Contacted", "Qualified", "Consultation Booked", "Documents Pending", "Converted"];
-    return stages.map((stage) => ({
-      stage: stage.replace("Consultation ", "Consult. "),
-      count: store.leads.filter((l) => l.status === stage).length,
+    const stages: Array<{ status: string; label: string }> = [
+      { status: "New", label: "New" },
+      { status: "Contacted", label: "Contacted" },
+      { status: "Qualified", label: "Qualified" },
+      { status: "Consultation Booked", label: "Consult." },
+      { status: "Documents Pending", label: "Docs Pending" },
+      { status: "Converted", label: "Converted" },
+    ];
+    return stages.map(({ status, label }) => ({
+      stage: label,
+      count: store.leads.filter((l) => l.status === status).length,
     }));
   }, [store.leads]);
 
@@ -52,7 +59,7 @@ export function DashboardCharts() {
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={funnelData}>
-                <XAxis dataKey="stage" tick={{ fontSize: 11, fill: "#778096" }} />
+                <XAxis dataKey="stage" interval={0} tick={{ fontSize: 11, fill: "#778096" }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#778096" }} />
                 <Tooltip />
                 <Bar dataKey="count" fill="#6258D9" radius={[6, 6, 0, 0]} />

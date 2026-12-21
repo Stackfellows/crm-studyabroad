@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: edupath_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-edupath}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-edupath}
+      POSTGRES_DB: ${POSTGRES_DB:-edupath_crm}
+    ports:
+      - "${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - edupath_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-edupath} -d ${POSTGRES_DB:-edupath_crm}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  edupath_pgdata:

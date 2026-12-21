@@ -30,8 +30,14 @@ export interface ToastMessage {
 
 export interface DemoStore extends DemoState {
   hydrated: boolean;
+  authenticated: boolean;
+  authChecked: boolean;
+  canAccessAllBranches: boolean;
   toasts: ToastMessage[];
   hydrate: () => void;
+  refreshFromServer: (branchId?: string) => Promise<boolean>;
+  loginWithPassword: (email: string, password: string) => Promise<{ ok: boolean; error?: string; landingRoute?: string }>;
+  logout: () => Promise<void>;
   pushToast: (title: string, tone?: ToastMessage["tone"]) => void;
   dismissToast: (id: string) => void;
   resetDemo: () => void;
@@ -155,8 +161,20 @@ export interface DemoStore extends DemoState {
     pdfTitle: string;
     pdfFileName: string;
   }) => void;
-  addLmsVideo: (courseId: string, title: string, youtubeUrl: string, durationMinutes: number) => void;
-  addLmsPdf: (courseId: string, title: string, fileName: string, summary: string) => void;
+  addLmsVideo: (
+    courseId: string,
+    title: string,
+    youtubeUrl: string,
+    durationMinutes: number,
+    options?: { fileKey?: string; fileSize?: string }
+  ) => void;
+  addLmsPdf: (
+    courseId: string,
+    title: string,
+    fileName: string,
+    summary: string,
+    options?: { fileKey?: string; fileSize?: string }
+  ) => void;
   addLmsQuizQuestion: (courseId: string, q: Omit<LmsQuizQuestion, "id">) => void;
   assignLmsCourse: (courseId: string, staffIds: string[], studentIds: string[]) => void;
   markVideoWatched: (courseId: string, videoId: string) => void;

@@ -12,7 +12,7 @@ export default function AttendancePage() {
 
   const currentUser = store.staff.find((s) => s.id === store.currentUserId) ?? store.staff[0];
   const todaySession = store.attendance.find(
-    (a) => a.staffId === currentUser.id && a.date === "2026-12-05"
+    (a) => a.staffId === currentUser.id && a.date === new Date().toISOString().slice(0, 10)
   );
 
   return (

@@ -80,7 +80,7 @@ export default function TasksPage() {
               <div className="space-y-2.5">
                 {items.map((task) => {
                   const assignee = store.staff.find((s) => s.id === task.assigneeId);
-                  const isOverdue = task.status !== "Done" && task.dueAt < "2026-12-05";
+                  const isOverdue = task.status !== "Done" && task.dueAt < new Date().toISOString().slice(0, 10);
                   return (
                     <div key={task.id} className={`rounded-xl border bg-white p-3 shadow-[0_1px_2px_rgba(24,32,51,0.03)] ${isOverdue ? "border-[#D95757]/50" : "border-[#E8EAF1]"}`}>
                       <div className="flex items-start justify-between gap-2">
