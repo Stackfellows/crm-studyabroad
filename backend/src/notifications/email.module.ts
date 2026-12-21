@@ -3,6 +3,7 @@ import { ApiTags } from "@nestjs/swagger";
 import nodemailer from "nodemailer";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.module";
+import { decryptSecret, encryptSecret } from "../common/crypto";
 import { AuthUser, CurrentUser, RequirePermissions, parseBody } from "../common/auth.utils";
 
 const emailConfigSchema = z.object({
@@ -55,7 +56,7 @@ export class EmailService {
         host: cfg.smtpHost,
         port: cfg.smtpPort,
         secure: cfg.smtpPort === 465,
-        auth: { user: cfg.smtpUser, pass: cfg.smtpPass },
+        auth: { user: cfg.smtpUser, pass: decryptSecret(cfg.smtpPass) },
       });
       await transporter.sendMail({
         from: cfg.fromEmail || cfg.smtpUser,
@@ -125,7 +126,9 @@ export class EmailController {
     const existing = await this.prisma.emailSetting.findUnique({
       where: { organizationId: user.organizationId },
     });
-    const smtpPass = data.smtpPass?.trim() ? data.smtpPass.trim() : (existing?.smtpPass ?? "");
+    const smtpPass = data.smtpPass?.trim()
+      ? encryptSecret(data.smtpPass.trim())
+      : (existing?.smtpPass ?? "");
     const saved = await this.prisma.emailSetting.upsert({
       where: { organizationId: user.organizationId },
       update: {

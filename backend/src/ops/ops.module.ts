@@ -1,6 +1,8 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Module,
   NotFoundException,
@@ -9,6 +11,7 @@ import {
   Post,
   Query,
 } from "@nestjs/common";
+import { hasAnyPermission } from "../common/roles";
 import { ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.module";
@@ -89,6 +92,17 @@ const returnEqSchema = z.object({
   note: z.string().optional(),
 });
 
+const STAFF_ATTENDANCE_PERMS = [
+  "attendance",
+  "operations",
+  "tasks",
+  "crm",
+  "admissions",
+  "finance",
+  "reception",
+] as const;
+const TASK_PERMS = ["tasks", "operations", "crm", "admissions"] as const;
+
 @ApiTags("operations")
 @Controller("api/v1")
 export class OpsController {
@@ -99,6 +113,7 @@ export class OpsController {
 
   // Tasks
   @Get("tasks")
+  @RequirePermissions(...TASK_PERMS)
   listTasks(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
     return this.prisma.task.findMany({
       where: branchWhere(user, branchId),
@@ -108,9 +123,17 @@ export class OpsController {
   }
 
   @Post("tasks")
+  @RequirePermissions(...TASK_PERMS)
   async createTask(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const data = parseBody(createTaskSchema, body);
     const branchId = resolveWriteBranch(user, data.branchId);
+    const assignee = await this.prisma.staffMember.findFirst({
+      where: { id: data.assigneeId, organizationId: user.organizationId, isActive: true },
+      select: { id: true, branchId: true },
+    });
+    if (!assignee || assignee.branchId !== branchId) {
+      throw new BadRequestException("Task assignee must be an active staff member in the target branch");
+    }
     const task = await this.prisma.task.create({
       data: {
         organizationId: user.organizationId,
@@ -140,10 +163,20 @@ export class OpsController {
   }
 
   @Patch("tasks/:id")
+  @RequirePermissions(...TASK_PERMS)
   async updateTask(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() body: unknown) {
     const data = parseBody(moveTaskSchema, body);
     const existing = await this.prisma.task.findFirst({ where: { id, ...branchWhere(user) } });
     if (!existing) throw new NotFoundException("Task not found");
+
+    const isTaskManager = hasAnyPermission(
+      user.roleId,
+      ["operations", "super_admin", "hr_ops"],
+      user.customPermissions ?? [],
+    );
+    if (!isTaskManager && existing.assigneeId !== user.staffId && existing.createdById !== user.staffId) {
+      throw new ForbiddenException("Only the assignee, creator, or operations manager can modify this task");
+    }
 
     const patch: {
       status?: string;
@@ -185,6 +218,7 @@ export class OpsController {
   }
 
   @Post("tasks/:id/comments")
+  @RequirePermissions(...TASK_PERMS)
   async addTaskComment(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() body: unknown) {
     const data = parseBody(taskCommentSchema, body);
     const existing = await this.prisma.task.findFirst({ where: { id, ...branchWhere(user) } });
@@ -312,6 +346,7 @@ export class OpsController {
 
   // Attendance
   @Get("attendance")
+  @RequirePermissions(...STAFF_ATTENDANCE_PERMS)
   listAttendance(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
     return this.prisma.attendanceSession.findMany({
       where: branchWhere(user, branchId),
@@ -319,13 +354,11 @@ export class OpsController {
     });
   }
 
-  @Post("attendance/check-in")
-  async checkIn(@CurrentUser() user: AuthUser, @Body() body: { staffId?: string }) {
-    const targetStaffId = body?.staffId || user.staffId;
+  private async performCheckIn(actor: AuthUser, targetStaffId: string) {
     const today = new Date().toISOString().slice(0, 10);
     const nowTime = new Date().toTimeString().slice(0, 5);
     const target = await this.prisma.staffMember.findFirst({
-      where: { id: targetStaffId, organizationId: user.organizationId },
+      where: { id: targetStaffId, organizationId: actor.organizationId, isActive: true },
     });
     if (!target) throw new NotFoundException("Staff member not found");
 
@@ -339,7 +372,7 @@ export class OpsController {
         })
       : await this.prisma.attendanceSession.create({
           data: {
-            organizationId: user.organizationId,
+            organizationId: actor.organizationId,
             branchId: target.branchId,
             staffId: targetStaffId,
             date: today,
@@ -348,8 +381,8 @@ export class OpsController {
           },
         });
     await this.audit.log({
-      organizationId: user.organizationId,
-      actorId: user.staffId,
+      organizationId: actor.organizationId,
+      actorId: actor.staffId,
       action: "Checked in",
       entityType: "Attendance",
       entityLabel: target.fullName,
@@ -358,9 +391,23 @@ export class OpsController {
     return session;
   }
 
+  @Post("attendance/check-in")
+  @RequirePermissions(...STAFF_ATTENDANCE_PERMS)
+  checkIn(@CurrentUser() user: AuthUser) {
+    return this.performCheckIn(user, user.staffId);
+  }
+
+  @Post("attendance/manual")
+  @RequirePermissions("operations", "hr_ops", "super_admin")
+  manualCheckIn(@CurrentUser() user: AuthUser, @Body() body: { staffId?: string }) {
+    if (!body?.staffId) throw new BadRequestException("staffId is required");
+    return this.performCheckIn(user, body.staffId);
+  }
+
   @Post("attendance/check-out")
-  async checkOut(@CurrentUser() user: AuthUser, @Body() body: { staffId?: string }) {
-    const targetStaffId = body?.staffId || user.staffId;
+  @RequirePermissions(...STAFF_ATTENDANCE_PERMS)
+  async checkOut(@CurrentUser() user: AuthUser) {
+    const targetStaffId = user.staffId;
     const today = new Date().toISOString().slice(0, 10);
     const nowTime = new Date().toTimeString().slice(0, 5);
     const existing = await this.prisma.attendanceSession.findUnique({
@@ -384,12 +431,16 @@ export class OpsController {
   }
 
   @Post("attendance/:id/correction")
+  @RequirePermissions(...STAFF_ATTENDANCE_PERMS)
   async requestCorrection(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() body: unknown) {
     const data = parseBody(correctionSchema, body);
     const existing = await this.prisma.attendanceSession.findFirst({
       where: { id, ...branchWhere(user) },
     });
     if (!existing) throw new NotFoundException("Attendance session not found");
+    if (existing.staffId !== user.staffId && !hasAnyPermission(user.roleId, ["operations", "hr_ops", "super_admin"], user.customPermissions ?? [])) {
+      throw new ForbiddenException("You can only request corrections for your own attendance");
+    }
     const updated = await this.prisma.attendanceSession.update({
       where: { id },
       data: { correctionRequest: data.note },
@@ -482,6 +533,7 @@ export class OpsController {
 
   // Leave Requests & Approvals
   @Get("leave-requests")
+  @RequirePermissions(...STAFF_ATTENDANCE_PERMS)
   listLeaveRequests(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
     return this.prisma.leaveRequest.findMany({
       where: branchWhere(user, branchId),
@@ -490,6 +542,7 @@ export class OpsController {
   }
 
   @Post("leave-requests")
+  @RequirePermissions(...STAFF_ATTENDANCE_PERMS)
   async createLeaveRequest(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const data = parseBody(createLeaveSchema, body);
     const created = await this.prisma.leaveRequest.create({

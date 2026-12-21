@@ -3,7 +3,7 @@ import { ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.module";
 import { AuditService } from "../common/common.module";
-import { AuthUser, CurrentUser, RequirePermissions, parseBody } from "../common/auth.utils";
+import { AuthUser, CurrentUser, RequirePermissions, invalidateAuthStatusCache, parseBody } from "../common/auth.utils";
 import { ROLES, ROLE_LIST, RoleId, canAccessAllBranches } from "../common/roles";
 import { hashPassword } from "../common/crypto";
 import { sanitizeStaff } from "../auth/auth.module";
@@ -66,6 +66,7 @@ export class OrgController {
   ) {}
 
   @Get("org")
+  @RequirePermissions("staff_directory")
   async getOrg(@CurrentUser() user: AuthUser) {
     const org = await this.prisma.organization.findUnique({ where: { id: user.organizationId } });
     if (!org) throw new NotFoundException("Organization not found");
@@ -120,6 +121,7 @@ export class OrgController {
   }
 
   @Get("branches")
+  @RequirePermissions("staff_directory")
   listBranches(@CurrentUser() user: AuthUser) {
     return this.prisma.branch.findMany({
       where: canAccessAllBranches(user.roleId)
@@ -165,6 +167,7 @@ export class OrgController {
     const existing = await this.prisma.branch.findFirst({ where: { id, organizationId: user.organizationId } });
     if (!existing) throw new NotFoundException("Branch not found");
     const branch = await this.prisma.branch.update({ where: { id }, data });
+    invalidateAuthStatusCache(id);
     await this.audit.log({
       organizationId: user.organizationId,
       actorId: user.staffId,
@@ -177,6 +180,7 @@ export class OrgController {
   }
 
   @Get("users")
+  @RequirePermissions("staff_directory")
   async listUsers(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
     const where = canAccessAllBranches(user.roleId)
       ? branchId && branchId !== "all"
@@ -252,6 +256,7 @@ export class OrgController {
         ...(data.customPermissions ? { customPermissions: data.customPermissions } : {}),
       },
     });
+    invalidateAuthStatusCache(id);
     await this.audit.log({
       organizationId: user.organizationId,
       actorId: user.staffId,
@@ -264,6 +269,7 @@ export class OrgController {
   }
 
   @Get("roles")
+  @RequirePermissions("staff_directory")
   listRoles() {
     return ROLE_LIST;
   }

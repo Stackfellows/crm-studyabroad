@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Module,
   NotFoundException,
@@ -99,6 +100,7 @@ export class IeltsController {
   ) {}
 
   @Get("tests")
+  @RequirePermissions("lms_admin", "lms_learn", "student_portal")
   async listTests(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
     const isAdmin = hasAnyPermission(user.roleId, ["lms_admin"]);
     const tests = await this.prisma.ieltsMockTest.findMany({
@@ -124,6 +126,7 @@ export class IeltsController {
   }
 
   @Get("tests/:id")
+  @RequirePermissions("lms_admin", "lms_learn", "student_portal")
   async getTest(@CurrentUser() user: AuthUser, @Param("id") id: string) {
     const isAdmin = hasAnyPermission(user.roleId, ["lms_admin"]);
     const test = await this.prisma.ieltsMockTest.findFirst({
@@ -224,9 +227,14 @@ export class IeltsController {
   }
 
   @Get("attempts")
+  @RequirePermissions("lms_admin", "lms_learn", "student_portal")
   listAttempts(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
+    const isStudent = user.userType === "student" || user.roleId === "student";
     return this.prisma.ieltsAttempt.findMany({
-      where: branchWhere(user, branchId),
+      where: {
+        ...branchWhere(user, branchId),
+        ...(isStudent ? { studentId: user.studentId ?? user.staffId } : {}),
+      },
       include: {
         test: { select: { id: true, title: true, moduleType: true } },
       },
@@ -235,6 +243,7 @@ export class IeltsController {
   }
 
   @Post("tests/:id/start")
+  @RequirePermissions("lms_admin", "lms_learn", "student_portal")
   async startAttempt(@CurrentUser() user: AuthUser, @Param("id") testId: string, @Body() body: unknown) {
     const data = parseBody(startAttemptSchema, body ?? {});
     const test = await this.prisma.ieltsMockTest.findFirst({
@@ -242,12 +251,22 @@ export class IeltsController {
     });
     if (!test) throw new NotFoundException("IELTS mock test not found");
 
+    const isStudent = user.userType === "student" || user.roleId === "student";
+    let studentId: string | null = isStudent ? (user.studentId ?? user.staffId) : (data.studentId || null);
+    if (!isStudent && studentId) {
+      const stu = await this.prisma.student.findFirst({
+        where: { id: studentId, ...branchWhere(user) },
+        select: { id: true },
+      });
+      if (!stu) throw new BadRequestException("Selected student does not belong to your branch/organization");
+    }
+
     return this.prisma.ieltsAttempt.create({
       data: {
         organizationId: user.organizationId,
         branchId: test.branchId,
         testId: test.id,
-        studentId: user.studentId ?? data.studentId ?? null,
+        studentId,
         takenByStaffId: user.staffId,
         status: "In Progress",
         answers: {},
@@ -257,6 +276,7 @@ export class IeltsController {
   }
 
   @Post("attempts/:id/submit")
+  @RequirePermissions("lms_admin", "lms_learn", "student_portal")
   async submitAttempt(@CurrentUser() user: AuthUser, @Param("id") attemptId: string, @Body() body: unknown) {
     const { answers } = parseBody(submitAttemptSchema, body);
     const attempt = await this.prisma.ieltsAttempt.findFirst({
@@ -270,8 +290,14 @@ export class IeltsController {
       },
     });
     if (!attempt) throw new NotFoundException("Attempt not found");
-    if (attempt.status === "Graded") {
-      throw new BadRequestException("Attempt is already graded");
+    const isOwner =
+      attempt.takenByStaffId === user.staffId ||
+      (user.studentId && attempt.studentId === user.studentId);
+    if (!isOwner) {
+      throw new ForbiddenException("You can only submit your own test attempt");
+    }
+    if (attempt.status !== "In Progress") {
+      throw new BadRequestException("Attempt has already been submitted");
     }
 
     const gradeSkill = (skill: "Listening" | "Reading"): number | null => {

@@ -14,6 +14,7 @@ import { ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.module";
 import { AuditService } from "../common/common.module";
+import { canAccessAllBranches } from "../common/roles";
 import {
   AuthUser,
   CurrentUser,
@@ -96,11 +97,26 @@ export class CrmController {
     });
   }
 
+  private async assertValidAssignee(user: AuthUser, staffId: string, branchId: string) {
+    const assignee = await this.prisma.staffMember.findFirst({
+      where: { id: staffId, organizationId: user.organizationId, isActive: true },
+      select: { id: true, branchId: true, fullName: true },
+    });
+    if (!assignee) {
+      throw new BadRequestException("Assigned staff member does not exist or is inactive");
+    }
+    if (!canAccessAllBranches(user.roleId) && assignee.branchId !== branchId) {
+      throw new BadRequestException("Cannot assign lead to staff in another branch");
+    }
+    return assignee;
+  }
+
   @Post("leads")
   @RequirePermissions("crm", "leads_create", "reception")
   async createLead(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const data = parseBody(createLeadSchema, body);
     const branchId = resolveWriteBranch(user, data.branchId);
+    const assignee = await this.assertValidAssignee(user, data.assignedToId, branchId);
     const normalizedPhone = data.phone.replace(/\s+/g, "");
 
     const existingLeads = await this.prisma.lead.findMany({
@@ -136,12 +152,11 @@ export class CrmController {
       include: { notes: { orderBy: { createdAt: "desc" } } },
     });
 
-    const assignee = await this.prisma.staffMember.findUnique({ where: { id: lead.assignedToId } });
     await this.audit.notify({
       organizationId: user.organizationId,
       category: "Lead",
       title: `New Lead: ${lead.fullName}`,
-      message: `Assigned to ${assignee?.fullName ?? "Staff"} (${lead.source}).`,
+      message: `Assigned to ${assignee.fullName} (${lead.source}).`,
       link: "/leads",
     });
     await this.audit.log({
@@ -169,6 +184,9 @@ export class CrmController {
     const data = parseBody(updateLeadSchema, body);
     const existing = await this.prisma.lead.findFirst({ where: { id, ...branchWhere(user) } });
     if (!existing) throw new NotFoundException("Lead not found");
+    if (data.assignedToId) {
+      await this.assertValidAssignee(user, data.assignedToId, existing.branchId);
+    }
 
     const updated = await this.prisma.lead.update({
       where: { id },
@@ -201,6 +219,7 @@ export class CrmController {
   @RequirePermissions("crm")
   async bulkAssignLeads(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const data = parseBody(bulkAssignSchema, body);
+    await this.assertValidAssignee(user, data.assignedToId, user.branchId);
     const res = await this.prisma.lead.updateMany({
       where: { id: { in: data.leadIds }, ...branchWhere(user) },
       data: { assignedToId: data.assignedToId },
@@ -397,6 +416,7 @@ export class CrmController {
   }
 
   @Get("universities")
+  @RequirePermissions("crm", "admissions", "students")
   listUniversities(@CurrentUser() user: AuthUser) {
     return this.prisma.university.findMany({
       where: { organizationId: user.organizationId },

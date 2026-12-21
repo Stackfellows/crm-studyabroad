@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Module, NotFoundException, Param, Post } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Module, NotFoundException, Param, Post } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.module";
@@ -6,10 +6,12 @@ import { R2StorageService } from "../storage/storage.module";
 import { AuthUser, CurrentUser, RequirePermissions, parseBody } from "../common/auth.utils";
 import { sanitizeStaff } from "../auth/auth.module";
 
+const ALLOWED_STUDENT_DOC_MIMES = new Set(["application/pdf", "image/jpeg", "image/png"]);
+
 const docUploadUrlSchema = z.object({
   fileName: z.string().min(1).max(200),
   mimeType: z.string().min(1).max(100),
-  sizeBytes: z.number().int().positive().max(25 * 1024 * 1024),
+  sizeBytes: z.number().int().positive().max(10 * 1024 * 1024),
 });
 
 const docCompleteSchema = z.object({
@@ -66,7 +68,7 @@ export class StudentPortalController {
           orderBy: { startedAt: "desc" },
         }),
         this.prisma.appNotification.findMany({
-          where: { organizationId: student.organizationId },
+          where: { organizationId: student.organizationId, audience: "student", targetStudentId: studentId },
           orderBy: { createdAt: "desc" },
           take: 15,
         }),
@@ -98,6 +100,9 @@ export class StudentPortalController {
     if (!doc) throw new NotFoundException("Document checklist item not found");
 
     const data = parseBody(docUploadUrlSchema, body);
+    if (!ALLOWED_STUDENT_DOC_MIMES.has(data.mimeType)) {
+      throw new BadRequestException("Unsupported file type. Allowed: PDF, JPG, PNG.");
+    }
     const key = this.storage.buildLmsObjectKey(`student-${studentId}`, "pdf", data.fileName);
     await this.prisma.fileObject.create({
       data: {
@@ -124,6 +129,12 @@ export class StudentPortalController {
     if (!doc) throw new NotFoundException("Document checklist item not found");
 
     const data = parseBody(docCompleteSchema, body);
+    const fileObj = await this.prisma.fileObject.findFirst({
+      where: { key: data.fileKey, organizationId: user.organizationId, uploadedById: studentId },
+    });
+    if (!fileObj || !ALLOWED_STUDENT_DOC_MIMES.has(fileObj.mimeType) || fileObj.sizeBytes > 10 * 1024 * 1024) {
+      throw new BadRequestException("Invalid or unauthorized file upload reference");
+    }
     return this.prisma.studentDocument.update({
       where: { id: docId },
       data: {

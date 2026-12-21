@@ -46,7 +46,10 @@ export default function LoginPage() {
   const [resetUserType, setResetUserType] = useState<"staff" | "student">("staff");
   const [resetToken, setResetToken] = useState("");
   const [resetNewPass, setResetNewPass] = useState("");
-  const [devResetHint, setDevResetHint] = useState<string | null>(null);
+
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [verifyToken, setVerifyToken] = useState("");
+  const [verifyPassword, setVerifyPassword] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -70,12 +73,13 @@ export default function LoginPage() {
 
     if (portalMode === "student-register") {
       try {
-        await apiJson("/api/v1/auth/student/register", {
+        const res = await apiJson<{ ok: boolean; message: string }>("/api/v1/auth/student/register", {
           method: "POST",
           body: JSON.stringify(regForm),
         });
-        await refreshFromServer();
-        router.push("/student-portal");
+        pushToast(res.message, "success");
+        setVerifyPassword(regForm.password);
+        setVerifyOpen(true);
       } catch (err) {
         setError((err as Error).message);
       } finally {
@@ -128,15 +132,11 @@ export default function LoginPage() {
   async function handleForgotSubmit(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const res = await apiJson<{ ok: boolean; devToken?: string }>("/api/v1/auth/forgot-password", {
+      await apiJson<{ ok: boolean }>("/api/v1/auth/forgot-password", {
         method: "POST",
         body: JSON.stringify({ email: resetEmail, userType: resetUserType }),
       });
-      if (res.devToken) {
-        setDevResetHint(res.devToken);
-        setResetToken(res.devToken);
-      }
-      pushToast("Reset token generated", "success");
+      pushToast("If that email exists, a reset token has been sent.", "success");
       setResetStep("confirm");
     } catch (err) {
       pushToast((err as Error).message, "error");
@@ -153,7 +153,22 @@ export default function LoginPage() {
       pushToast("Password updated! You can now sign in.", "success");
       setResetOpen(false);
       setResetStep("request");
-      setDevResetHint(null);
+    } catch (err) {
+      pushToast((err as Error).message, "error");
+    }
+  }
+
+  async function handleVerifyStudent(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiJson("/api/v1/auth/student/verify", {
+        method: "POST",
+        body: JSON.stringify({ token: verifyToken, password: verifyPassword }),
+      });
+      await refreshFromServer();
+      pushToast("Student Portal activated!", "success");
+      setVerifyOpen(false);
+      router.push("/student-portal");
     } catch (err) {
       pushToast((err as Error).message, "error");
     }
@@ -415,11 +430,7 @@ export default function LoginPage() {
           </form>
         ) : (
           <form onSubmit={(e) => void handleResetConfirm(e)} className="space-y-3 text-xs">
-            {devResetHint && (
-              <div className="rounded-lg border border-[#168B79]/30 bg-[#168B79]/10 p-2.5 text-[11px] text-[#168B79]">
-                Dev Reset Token: <code className="font-semibold">{devResetHint}</code>
-              </div>
-            )}
+            <p className="text-[#778096]">Paste the reset token sent to your email address.</p>
             <input
               required
               value={resetToken}
@@ -446,6 +457,36 @@ export default function LoginPage() {
             </div>
           </form>
         )}
+      </Dialog>
+
+      <Dialog open={verifyOpen} onClose={() => setVerifyOpen(false)} title="Activate Student Portal">
+        <form onSubmit={(e) => void handleVerifyStudent(e)} className="space-y-3 text-xs">
+          <p className="text-[#778096]">Enter the activation token sent to your email to verify ownership and set your portal password.</p>
+          <input
+            required
+            value={verifyToken}
+            onChange={(e) => setVerifyToken(e.target.value)}
+            placeholder="Activation token"
+            className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2"
+          />
+          <input
+            required
+            type="password"
+            minLength={6}
+            value={verifyPassword}
+            onChange={(e) => setVerifyPassword(e.target.value)}
+            placeholder="Portal password (min 6 chars)"
+            className="w-full rounded-lg border border-[#E8EAF1] px-3 py-2"
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setVerifyOpen(false)} className="rounded-lg border border-[#E8EAF1] px-3.5 py-2">
+              Cancel
+            </button>
+            <button type="submit" className="rounded-lg bg-[#168B79] px-4 py-2 font-medium text-white">
+              Verify & Sign In
+            </button>
+          </div>
+        </form>
       </Dialog>
     </div>
   );

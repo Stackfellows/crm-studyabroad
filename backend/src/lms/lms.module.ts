@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Module,
   NotFoundException,
@@ -12,6 +13,7 @@ import {
   Req,
   Res,
 } from "@nestjs/common";
+import { hasAnyPermission } from "../common/roles";
 import { ApiTags } from "@nestjs/swagger";
 import type { Request, Response } from "express";
 import * as fs from "fs";
@@ -105,12 +107,23 @@ export class LmsController {
   ) {}
 
   @Get("courses")
-  listCourses(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
-    return this.prisma.lmsCourse.findMany({
-      where: branchWhere(user, branchId),
+  @RequirePermissions("lms_admin", "lms_learn")
+  async listCourses(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
+    const isAdmin = hasAnyPermission(user.roleId, ["lms_admin"], user.customPermissions ?? []);
+    const isStudent = user.userType === "student" || user.roleId === "student";
+    const courses = await this.prisma.lmsCourse.findMany({
+      where: {
+        ...branchWhere(user, branchId),
+        ...(isStudent ? { assignedStudentIds: { has: user.studentId ?? user.staffId } } : {}),
+      },
       include: { videos: true, pdfs: true, quiz: true },
       orderBy: { createdAt: "desc" },
     });
+    if (isAdmin) return courses;
+    return courses.map((c) => ({
+      ...c,
+      quiz: c.quiz.map(({ correctIndex: _hidden, ...q }) => q),
+    }));
   }
 
   @Post("courses")
@@ -263,7 +276,41 @@ export class LmsController {
     return { ok: true, key, sizeBytes: written, provider: "local-fallback" };
   }
 
+  private async assertCanAccessFile(user: AuthUser, key: string) {
+    const isAdmin = hasAnyPermission(user.roleId, ["lms_admin"], user.customPermissions ?? []);
+    if (isAdmin) return;
+    const callerId = user.studentId ?? user.staffId;
+    const isStudent = user.userType === "student" || user.roleId === "student";
+
+    const [courseWithVideo, courseWithPdf, studentDoc] = await Promise.all([
+      this.prisma.lmsCourse.findFirst({
+        where: {
+          organizationId: user.organizationId,
+          videos: { some: { fileKey: key } },
+          ...(isStudent ? { assignedStudentIds: { has: callerId } } : {}),
+        },
+        select: { id: true },
+      }),
+      this.prisma.lmsCourse.findFirst({
+        where: {
+          organizationId: user.organizationId,
+          pdfs: { some: { fileKey: key } },
+          ...(isStudent ? { assignedStudentIds: { has: callerId } } : {}),
+        },
+        select: { id: true },
+      }),
+      this.prisma.studentDocument.findFirst({
+        where: { fileKey: key, ...(isStudent ? { studentId: callerId } : { student: { organizationId: user.organizationId } }) },
+        select: { id: true },
+      }),
+    ]);
+    if (!courseWithVideo && !courseWithPdf && !studentDoc) {
+      throw new ForbiddenException("You do not have access to this file");
+    }
+  }
+
   @Get("files/url")
+  @RequirePermissions("lms_admin", "lms_learn")
   async getFileUrl(@CurrentUser() user: AuthUser, @Query("key") rawKey: string) {
     if (!rawKey) throw new BadRequestException("Missing key query parameter");
     const key = this.storage.assertValidKey(rawKey);
@@ -271,10 +318,12 @@ export class LmsController {
       where: { key, organizationId: user.organizationId },
     });
     if (!record) throw new NotFoundException("File not found");
+    await this.assertCanAccessFile(user, key);
     return this.storage.getSignedReadUrl(key);
   }
 
   @Get("files/stream")
+  @RequirePermissions("lms_admin", "lms_learn")
   async streamLocalFile(
     @CurrentUser() user: AuthUser,
     @Query("key") rawKey: string,
@@ -290,6 +339,7 @@ export class LmsController {
       where: { key, organizationId: user.organizationId },
     });
     if (!record) throw new NotFoundException("File not found");
+    await this.assertCanAccessFile(user, key);
 
     const fullPath = this.storage.resolveLocalPath(key);
     if (!fs.existsSync(fullPath)) throw new NotFoundException("Stored file missing on disk");
@@ -401,13 +451,19 @@ export class LmsController {
   }
 
   @Get("progress")
+  @RequirePermissions("lms_admin", "lms_learn")
   listProgress(@CurrentUser() user: AuthUser) {
+    const isAdmin = hasAnyPermission(user.roleId, ["lms_admin"], user.customPermissions ?? []);
     return this.prisma.lmsProgress.findMany({
-      where: { course: { organizationId: user.organizationId } },
+      where: {
+        course: { organizationId: user.organizationId },
+        ...(isAdmin ? {} : { learnerId: user.studentId ?? user.staffId }),
+      },
     });
   }
 
   @Post("courses/:id/progress/video")
+  @RequirePermissions("lms_admin", "lms_learn")
   async markVideo(@CurrentUser() user: AuthUser, @Param("id") courseId: string, @Body() body: unknown) {
     const { videoId } = parseBody(markVideoSchema, body);
     const course = await this.prisma.lmsCourse.findFirst({
@@ -434,6 +490,7 @@ export class LmsController {
   }
 
   @Post("courses/:id/progress/pdf")
+  @RequirePermissions("lms_admin", "lms_learn")
   async markPdf(@CurrentUser() user: AuthUser, @Param("id") courseId: string, @Body() body: unknown) {
     const { pdfId } = parseBody(markPdfSchema, body);
     const course = await this.prisma.lmsCourse.findFirst({
@@ -460,6 +517,7 @@ export class LmsController {
   }
 
   @Post("courses/:id/quiz/submit")
+  @RequirePermissions("lms_admin", "lms_learn")
   async submitQuiz(@CurrentUser() user: AuthUser, @Param("id") courseId: string, @Body() body: unknown) {
     const { answers } = parseBody(submitQuizSchema, body);
     const course = await this.prisma.lmsCourse.findFirst({
