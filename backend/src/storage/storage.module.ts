@@ -7,6 +7,7 @@ import {
   Module,
 } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
+import { RequirePermissions } from "../common/auth.utils";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -179,6 +180,7 @@ export class StorageController {
   constructor(private readonly storage: R2StorageService) {}
 
   @Get("status")
+  @RequirePermissions("lms_admin", "student_portal")
   getStatus() {
     return this.storage.getStatus();
   }

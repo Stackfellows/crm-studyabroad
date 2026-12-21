@@ -16,16 +16,20 @@ import { JwtService } from "@nestjs/jwt";
 import { ApiTags } from "@nestjs/swagger";
 import type { Request, Response } from "express";
 import { z } from "zod";
+import { Throttle } from "@nestjs/throttler";
 import { PrismaService } from "../prisma/prisma.module";
 import { AuditService } from "../common/common.module";
 import { EmailService } from "../notifications/email.module";
 import { hashPassword, randomToken, sha256, verifyPassword } from "../common/crypto";
 import {
   ACCESS_COOKIE,
+  AnyAuthenticated,
   AuthUser,
   CurrentUser,
   Public,
   REFRESH_COOKIE,
+  getJwtAccessSecret,
+  invalidateAuthStatusCache,
   parseBody,
 } from "../common/auth.utils";
 import { ROLES, canAccessAllBranches } from "../common/roles";
@@ -43,6 +47,11 @@ const studentRegisterSchema = z.object({
   destinationCountry: z.string().min(2).default("United Kingdom"),
   studyLevel: z.string().min(2).default("Postgraduate"),
   branchCode: z.string().optional(),
+});
+
+const studentVerifySchema = z.object({
+  token: z.string().min(10),
+  password: z.string().min(6),
 });
 
 const forgotPasswordSchema = z.object({
@@ -88,7 +97,7 @@ export class AuthService {
   private async issueTokens(res: Response, user: AuthUser) {
     const isStudent = user.userType === "student";
     const accessToken = await this.jwt.signAsync(user, {
-      secret: process.env.JWT_ACCESS_SECRET || "dev-access-secret-change-in-production-edupath-2026",
+      secret: getJwtAccessSecret(),
       expiresIn: isStudent ? "7d" : "15m",
     });
 
@@ -185,79 +194,119 @@ export class AuthService {
     };
   }
 
-  async studentRegister(input: z.infer<typeof studentRegisterSchema>, res: Response) {
+  async studentRegister(input: z.infer<typeof studentRegisterSchema>) {
     const cleanEmail = input.email.toLowerCase().trim();
     const existing = await this.prisma.student.findFirst({ where: { email: cleanEmail } });
+    const genericResp = {
+      ok: true,
+      message: "Check your email for an activation token to enable your Student Portal account.",
+    };
+
     if (existing && existing.portalEnabled && existing.passwordHash) {
-      throw new ConflictException("A student portal account already exists for this email");
+      return genericResp;
     }
 
-    if (existing) {
-      const updated = await this.prisma.student.update({
-        where: { id: existing.id },
-        data: { passwordHash: hashPassword(input.password), portalEnabled: true },
-      });
-      const user: AuthUser = {
-        staffId: updated.id,
-        studentId: updated.id,
-        userType: "student",
-        organizationId: updated.organizationId,
-        branchId: updated.branchId,
-        roleId: "student",
-        email: updated.email,
-        fullName: updated.fullName,
-      };
-      const { accessToken } = await this.issueTokens(res, user);
-      return { user: sanitizeStaff(updated), role: ROLES.student, accessToken };
-    }
+    let student = existing;
+    if (!student) {
+      const org = await this.prisma.organization.findFirstOrThrow();
+      const branch =
+        (input.branchCode
+          ? await this.prisma.branch.findFirst({ where: { organizationId: org.id, code: input.branchCode.toUpperCase() } })
+          : null) ?? (await this.prisma.branch.findFirstOrThrow({ where: { organizationId: org.id } }));
 
-    const org = await this.prisma.organization.findFirstOrThrow();
-    const branch =
-      (input.branchCode
-        ? await this.prisma.branch.findFirst({ where: { organizationId: org.id, code: input.branchCode.toUpperCase() } })
-        : null) ?? (await this.prisma.branch.findFirstOrThrow({ where: { organizationId: org.id } }));
+      const count = await this.prisma.student.count({ where: { organizationId: org.id } });
+      const studentCode = `STU-${String(count + 101).padStart(4, "0")}`;
+      const staffOwner =
+        (await this.prisma.staffMember.findFirst({
+          where: { branchId: branch.id, isActive: true, roleId: "counsellor" },
+        })) ??
+        (await this.prisma.staffMember.findFirst({
+          where: { branchId: branch.id, isActive: true },
+        }));
 
-    const count = await this.prisma.student.count({ where: { organizationId: org.id } });
-    const studentCode = `STU-${String(count + 101).padStart(4, "0")}`;
-    const staffOwner = await this.prisma.staffMember.findFirst({ where: { branchId: branch.id } });
-
-    const created = await this.prisma.student.create({
-      data: {
-        organizationId: org.id,
-        branchId: branch.id,
-        studentCode,
-        fullName: input.fullName,
-        phone: input.phone,
-        email: cleanEmail,
-        destinationCountry: input.destinationCountry,
-        studyLevel: input.studyLevel,
-        academicBackground: "Self-registered via Student Portal",
-        counsellorId: staffOwner?.id ?? "stf-1",
-        officerId: staffOwner?.id ?? "stf-1",
-        passwordHash: hashPassword(input.password),
-        portalEnabled: true,
-        documents: {
-          create: [
-            { name: "Passport Bio Page", required: true, status: "Missing", updatedAt: new Date().toISOString().slice(0, 10) },
-            { name: "Academic Transcripts", required: true, status: "Missing", updatedAt: new Date().toISOString().slice(0, 10) },
-            { name: "English Language Test (IELTS/PTE)", required: true, status: "Missing", updatedAt: new Date().toISOString().slice(0, 10) },
-          ],
+      student = await this.prisma.student.create({
+        data: {
+          organizationId: org.id,
+          branchId: branch.id,
+          studentCode,
+          fullName: input.fullName,
+          phone: input.phone,
+          email: cleanEmail,
+          destinationCountry: input.destinationCountry,
+          studyLevel: input.studyLevel,
+          academicBackground: "Self-registered via Student Portal",
+          counsellorId: staffOwner?.id ?? branch.adminId,
+          officerId: staffOwner?.id ?? branch.adminId,
+          portalEnabled: false,
+          documents: {
+            create: [
+              { name: "Passport Bio Page", required: true, status: "Missing", updatedAt: new Date().toISOString().slice(0, 10) },
+              { name: "Academic Transcripts", required: true, status: "Missing", updatedAt: new Date().toISOString().slice(0, 10) },
+              { name: "English Language Test (IELTS/PTE)", required: true, status: "Missing", updatedAt: new Date().toISOString().slice(0, 10) },
+            ],
+          },
         },
+      });
+    }
+
+    const rawToken = randomToken(24);
+    await this.prisma.studentVerificationToken.create({
+      data: {
+        studentId: student.id,
+        email: cleanEmail,
+        tokenHash: sha256(rawToken),
+        expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
       },
     });
 
+    const emailLog = await this.email.sendEmail({
+      organizationId: student.organizationId,
+      toEmail: cleanEmail,
+      subject: "Activate your EduPath Student Portal",
+      html: `<p>Use this verification token to activate your portal: <strong>${rawToken}</strong></p>`,
+      category: "Student Verification",
+    });
+    if (process.env.NODE_ENV !== "production" && emailLog.status.startsWith("Simulated")) {
+      console.log(`[DEV ONLY] Student verification token for ${cleanEmail}: ${rawToken}`);
+    }
+
+    return genericResp;
+  }
+
+  async verifyStudentAccount(token: string, password: string, res: Response) {
+    const record = await this.prisma.studentVerificationToken.findUnique({
+      where: { tokenHash: sha256(token.trim()) },
+    });
+    if (!record || record.usedAt || record.expiresAt < new Date()) {
+      throw new BadRequestException("Invalid or expired verification token");
+    }
+
+    const updated = await this.prisma.student.update({
+      where: { id: record.studentId },
+      data: {
+        passwordHash: hashPassword(password),
+        portalEnabled: true,
+        emailVerifiedAt: new Date(),
+      },
+    });
+    await this.prisma.studentVerificationToken.updateMany({
+      where: { email: record.email, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    invalidateAuthStatusCache(updated.id);
+
     const user: AuthUser = {
-      staffId: created.id,
-      studentId: created.id,
+      staffId: updated.id,
+      studentId: updated.id,
       userType: "student",
-      organizationId: created.organizationId,
-      branchId: created.branchId,
+      organizationId: updated.organizationId,
+      branchId: updated.branchId,
       roleId: "student",
-      email: created.email,
-      fullName: created.fullName,
+      email: updated.email,
+      fullName: updated.fullName,
     };
     const { accessToken } = await this.issueTokens(res, user);
-    return { user: sanitizeStaff(created), role: ROLES.student, accessToken };
+    return { user: sanitizeStaff(updated), role: ROLES.student, accessToken };
   }
 
   async forgotPassword(email: string, userType: "staff" | "student") {
@@ -286,19 +335,21 @@ export class AuthService {
     }
 
     if (organizationId) {
-      await this.email.sendEmail({
+      const log = await this.email.sendEmail({
         organizationId,
         toEmail: cleanEmail,
         subject: "EduPath CRM Password Reset",
         html: `<p>Use this reset token within 30 minutes: <strong>${rawToken}</strong></p>`,
         category: "Password Reset",
       });
+      if (process.env.NODE_ENV !== "production" && log.status.startsWith("Simulated")) {
+        console.log(`[DEV ONLY] Password reset token for ${cleanEmail}: ${rawToken}`);
+      }
     }
 
     return {
       ok: true,
       message: "If an account exists for that email, a reset token has been sent.",
-      ...(process.env.NODE_ENV !== "production" && organizationId ? { devToken: rawToken } : {}),
     };
   }
 
@@ -313,12 +364,18 @@ export class AuthService {
     const nextHash = hashPassword(newPassword);
     if (record.userType === "student" && record.studentId) {
       await this.prisma.student.update({ where: { id: record.studentId }, data: { passwordHash: nextHash } });
+      invalidateAuthStatusCache(record.studentId);
     } else if (record.staffId) {
       await this.prisma.staffMember.update({ where: { id: record.staffId }, data: { passwordHash: nextHash } });
+      await this.prisma.refreshToken.updateMany({
+        where: { staffId: record.staffId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      invalidateAuthStatusCache(record.staffId);
     }
 
-    await this.prisma.passwordResetToken.update({
-      where: { id: record.id },
+    await this.prisma.passwordResetToken.updateMany({
+      where: { email: record.email, usedAt: null },
       data: { usedAt: new Date() },
     });
     return { ok: true };
@@ -397,6 +454,7 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post("login")
   @HttpCode(200)
   login(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
@@ -405,6 +463,7 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post("student/login")
   @HttpCode(200)
   studentLogin(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
@@ -413,20 +472,28 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 5, ttl: 3_600_000 } })
   @Post("student/register")
-  studentRegister(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+  studentRegister(@Body() body: unknown) {
     const data = parseBody(studentRegisterSchema, body);
-    return this.auth.studentRegister(
-      {
-        ...data,
-        destinationCountry: data.destinationCountry ?? "United Kingdom",
-        studyLevel: data.studyLevel ?? "Postgraduate",
-      },
-      res,
-    );
+    return this.auth.studentRegister({
+      ...data,
+      destinationCountry: data.destinationCountry ?? "United Kingdom",
+      studyLevel: data.studyLevel ?? "Postgraduate",
+    });
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
+  @Post("student/verify")
+  @HttpCode(200)
+  studentVerify(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    const data = parseBody(studentVerifySchema, body);
+    return this.auth.verifyStudentAccount(data.token, data.password, res);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 3_600_000 } })
   @Post("forgot-password")
   @HttpCode(200)
   forgotPassword(@Body() body: unknown) {
@@ -435,6 +502,7 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
   @Post("reset-password")
   @HttpCode(200)
   resetPassword(@Body() body: unknown) {
@@ -456,6 +524,7 @@ export class AuthController {
     return this.auth.logout(req, res);
   }
 
+  @AnyAuthenticated()
   @Get("me")
   me(@CurrentUser() user: AuthUser) {
     return this.auth.me(user);

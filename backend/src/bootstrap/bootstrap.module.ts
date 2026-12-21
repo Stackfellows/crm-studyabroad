@@ -2,8 +2,8 @@ import { Controller, Get, Module, Query } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { PrismaService } from "../prisma/prisma.module";
 import { JobsService } from "../jobs/jobs.module";
-import { AuthUser, CurrentUser, Public, branchWhere } from "../common/auth.utils";
-import { canAccessAllBranches } from "../common/roles";
+import { AnyAuthenticated, AuthUser, CurrentUser, Public, branchWhere } from "../common/auth.utils";
+import { canAccessAllBranches, hasAnyPermission } from "../common/roles";
 import { sanitizeStaff } from "../auth/auth.module";
 
 @ApiTags("system")
@@ -26,6 +26,7 @@ export class BootstrapController {
     };
   }
 
+  @AnyAuthenticated()
   @Get("v1/bootstrap")
   async bootstrap(@CurrentUser() user: AuthUser, @Query("branchId") requestedBranchId?: string) {
     if (user.userType === "student" || user.roleId === "student") {
@@ -171,6 +172,12 @@ export class BootstrapController {
       }),
     ]);
 
+    const isLmsAdmin = hasAnyPermission(user.roleId, ["lms_admin"], user.customPermissions ?? []);
+    const sanitizedCourses = lmsCourses.map((c) => ({
+      ...c,
+      quiz: isLmsAdmin ? c.quiz : c.quiz.map(({ correctIndex: _hidden, ...q }) => q),
+    }));
+
     return {
       organization: {
         id: org.id,
@@ -208,7 +215,7 @@ export class BootstrapController {
       payroll,
       notifications,
       activity,
-      lmsCourses,
+      lmsCourses: sanitizedCourses,
       lmsProgress,
       // WhatsApp excluded from backend; empty arrays keep FE type compatible
       templates: [],

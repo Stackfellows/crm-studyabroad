@@ -183,6 +183,7 @@ model Student {
   status             String   @default("Active")
   passwordHash       String?
   portalEnabled      Boolean  @default(false)
+  emailVerifiedAt    DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -485,18 +486,20 @@ model PayrollRow {
 }
 
 model AppNotification {
-  id             String   @id @default(cuid())
-  organizationId String
-  category       String
-  title          String
-  message        String
-  read           Boolean  @default(false)
-  link           String?
-  createdAt      DateTime @default(now())
+  id              String   @id @default(cuid())
+  organizationId  String
+  audience        String   @default("staff")
+  targetStudentId String?
+  category        String
+  title           String
+  message         String
+  read            Boolean  @default(false)
+  link            String?
+  createdAt       DateTime @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  @@index([organizationId, read])
+  @@index([organizationId, audience, read])
 }
 
 model ActivityEvent {
@@ -697,6 +700,18 @@ model PasswordResetToken {
   userType  String    @default("staff")
   staffId   String?
   studentId String?
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([email])
+}
+
+model StudentVerificationToken {
+  id        String    @id @default(cuid())
+  studentId String
+  email     String
   tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?

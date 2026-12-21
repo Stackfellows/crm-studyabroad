@@ -16,7 +16,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     description: "Central multi-branch oversight, branch creation, branch admins, and organization config.",
     landingRoute: "/super-admin",
     defaultStaffId: "stf-1",
-    permissions: ["all", "super_admin", "branches", "lms_admin"],
+    permissions: ["all", "super_admin", "branches", "lms_admin", "staff_directory"],
   },
   branch_admin: {
     id: "branch_admin",
@@ -24,7 +24,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     description: "Full branch operations, local users, LMS course assignment, and branch reporting.",
     landingRoute: "/dashboard",
     defaultStaffId: "stf-2",
-    permissions: ["crm", "admissions", "operations", "finance", "lms_admin", "reports"],
+    permissions: ["crm", "admissions", "operations", "finance", "lms_admin", "reports", "staff_directory"],
   },
   owner_admin: {
     id: "owner_admin",
@@ -32,7 +32,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     description: "Full organization overview, settings, finance, LMS, and operations.",
     landingRoute: "/dashboard",
     defaultStaffId: "stf-1",
-    permissions: ["all"],
+    permissions: ["all", "staff_directory"],
   },
   manager: {
     id: "manager",
@@ -40,7 +40,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     description: "Team operations, lead assignment, task time-tracking, and reports.",
     landingRoute: "/dashboard",
     defaultStaffId: "stf-2",
-    permissions: ["crm", "admissions", "operations", "reports", "communications", "lms_admin"],
+    permissions: ["crm", "admissions", "operations", "reports", "communications", "lms_admin", "staff_directory"],
   },
   receptionist: {
     id: "receptionist",
@@ -48,7 +48,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     description: "Walk-in visitor queue, appointments, and front-desk lead capture.",
     landingRoute: "/reception",
     defaultStaffId: "stf-3",
-    permissions: ["reception", "leads_create", "notifications", "lms_learn"],
+    permissions: ["reception", "leads_create", "notifications", "lms_learn", "staff_directory"],
   },
   counsellor: {
     id: "counsellor",
@@ -56,7 +56,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     description: "Assigned leads, consultations, student onboarding, and assigned LMS training.",
     landingRoute: "/leads",
     defaultStaffId: "stf-4",
-    permissions: ["crm", "students", "tasks", "communications", "lms_learn"],
+    permissions: ["crm", "students", "tasks", "communications", "lms_learn", "staff_directory"],
   },
   admissions_officer: {
     id: "admissions_officer",
@@ -64,7 +64,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     description: "University applications, document checks, visa cases, and compliance training.",
     landingRoute: "/applications",
     defaultStaffId: "stf-5",
-    permissions: ["admissions", "students", "tasks", "communications", "lms_learn"],
+    permissions: ["admissions", "students", "tasks", "communications", "lms_learn", "staff_directory"],
   },
   accountant: {
     id: "accountant",
@@ -72,7 +72,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     description: "Fee agreements, installment receipts, expenses, and payroll previews.",
     landingRoute: "/finance/overview",
     defaultStaffId: "stf-6",
-    permissions: ["finance", "payroll", "reports", "lms_learn"],
+    permissions: ["finance", "payroll", "reports", "lms_learn", "staff_directory"],
   },
   hr_ops: {
     id: "hr_ops",
@@ -80,7 +80,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     description: "Staff directory, attendance records, equipment register, and LMS onboarding.",
     landingRoute: "/staff",
     defaultStaffId: "stf-7",
-    permissions: ["operations", "payroll", "reports", "lms_admin"],
+    permissions: ["operations", "payroll", "reports", "lms_admin", "staff_directory"],
   },
   staff: {
     id: "staff",
@@ -88,7 +88,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     description: "Personal task queue, time tracking, attendance, and assigned LMS courses.",
     landingRoute: "/tasks",
     defaultStaffId: "stf-8",
-    permissions: ["tasks", "attendance", "lms_learn"],
+    permissions: ["tasks", "attendance", "lms_learn", "staff_directory"],
   },
   student: {
     id: "student",

@@ -1,7 +1,7 @@
 import { Controller, Get, Module, Query } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { PrismaService } from "../prisma/prisma.module";
-import { AuthUser, CurrentUser, branchWhere } from "../common/auth.utils";
+import { AuthUser, CurrentUser, RequirePermissions, branchWhere } from "../common/auth.utils";
 
 @ApiTags("insights")
 @Controller("api/v1")
@@ -9,6 +9,7 @@ export class InsightsController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get("activity")
+  @RequirePermissions("all", "crm", "admissions", "operations", "finance", "reports")
   listActivity(@CurrentUser() user: AuthUser) {
     return this.prisma.activityEvent.findMany({
       where: { organizationId: user.organizationId },
@@ -18,6 +19,7 @@ export class InsightsController {
   }
 
   @Get("dashboard")
+  @RequirePermissions("all", "crm", "admissions", "operations", "finance", "reports")
   async getDashboard(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
     const where = branchWhere(user, branchId);
     const today = new Date().toISOString().slice(0, 10);
@@ -52,6 +54,7 @@ export class InsightsController {
   }
 
   @Get("ai/insights")
+  @RequirePermissions("all", "crm", "admissions", "operations", "finance", "reports")
   async getAiInsights(@CurrentUser() user: AuthUser, @Query("branchId") branchId?: string) {
     const where = branchWhere(user, branchId);
     const today = new Date().toISOString().slice(0, 10);
