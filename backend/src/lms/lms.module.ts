@@ -214,7 +214,7 @@ export class LmsController {
   }
 
   @Put("files/local")
-  @RequirePermissions("lms_admin")
+  @RequirePermissions("lms_admin", "student_portal")
   async uploadLocalFile(
     @CurrentUser() user: AuthUser,
     @Query("key") rawKey: string,

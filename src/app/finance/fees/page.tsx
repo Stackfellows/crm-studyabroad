@@ -229,8 +229,16 @@ export default function FeeLedgerPage() {
                 <strong>Date:</strong> {receipt.paidAt.slice(0, 10)}
               </p>
               <p className="pt-2 text-[11px] text-[#778096]">
-                This is a simulated frontend demo receipt. No real financial transaction occurred.
+                Official payment ledger record. Download a formatted PDF copy below.
               </p>
+              <div className="pt-2">
+                <a
+                  href={`/api/v1/finance/payments/${receipt.id}/receipt.pdf`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#6258D9] px-3.5 py-2 font-medium text-white hover:bg-[#5248C7]"
+                >
+                  Download PDF Receipt
+                </a>
+              </div>
             </div>
           </div>
         )}

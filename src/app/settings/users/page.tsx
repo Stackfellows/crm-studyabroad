@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { UserPlus } from "lucide-react";
+import { UserPlus, KeyRound } from "lucide-react";
 import { IS_API_MODE, apiJson } from "@/lib/api-client";
 import { ROLE_LIST } from "@/lib/roles";
 import { useDemoStore } from "@/store/demo-store";
@@ -12,6 +12,8 @@ export default function UsersSettingsPage() {
   const store = useDemoStore();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [permUser, setPermUser] = useState<{ id: string; fullName: string; customPermissions: string[] } | null>(null);
+  const AVAILABLE_PERMS = ["super_admin", "branches", "crm", "admissions", "operations", "finance", "payroll", "reports", "lms_admin", "lms_learn", "tasks", "attendance"];
   const [form, setForm] = useState({
     fullName: "",
     email: "",
@@ -82,6 +84,7 @@ export default function UsersSettingsPage() {
               <th className="px-4 py-3 font-semibold">Branch</th>
               <th className="px-4 py-3 font-semibold">Department</th>
               <th className="px-4 py-3 font-semibold">Status</th>
+              <th className="px-4 py-3 text-right font-semibold">Access</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E8EAF1]">
@@ -111,6 +114,24 @@ export default function UsersSettingsPage() {
                   <td className="px-4 py-3">{st.department}</td>
                   <td className="px-4 py-3">
                     <StatusBadge label={st.availability} />
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {IS_API_MODE && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPermUser({
+                            id: st.id,
+                            fullName: st.fullName,
+                            customPermissions: st.customPermissions ?? [],
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded border border-[#E8EAF1] px-2 py-1 text-[11px] font-medium text-[#182033] hover:bg-[#F5F6FA]"
+                      >
+                        <KeyRound className="h-3 w-3 text-[#6258D9]" />
+                        Permissions
+                      </button>
+                    )}
                   </td>
                 </tr>
               );
@@ -170,6 +191,64 @@ export default function UsersSettingsPage() {
             </button>
           </div>
         </form>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(permUser)}
+        onClose={() => setPermUser(null)}
+        title={permUser ? `Custom Permissions · ${permUser.fullName}` : "Custom Permissions"}
+      >
+        {permUser && (
+          <div className="space-y-3 text-xs">
+            <p className="text-[#778096]">Grant extra per-user permissions on top of the user&apos;s base role:</p>
+            <div className="grid grid-cols-2 gap-2">
+              {AVAILABLE_PERMS.map((p) => {
+                const checked = permUser.customPermissions.includes(p);
+                return (
+                  <label key={p} className="flex items-center gap-2 rounded-lg border border-[#E8EAF1] px-2.5 py-1.5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setPermUser({
+                          ...permUser,
+                          customPermissions: checked
+                            ? permUser.customPermissions.filter((x) => x !== p)
+                            : [...permUser.customPermissions, p],
+                        })
+                      }
+                    />
+                    <span className="font-mono text-[11px]">{p}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setPermUser(null)} className="rounded-lg border border-[#E8EAF1] px-3.5 py-2">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await apiJson(`/api/v1/users/${permUser.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ customPermissions: permUser.customPermissions }),
+                    });
+                    await store.refreshFromServer(store.activeBranchId);
+                    store.pushToast("Custom permissions updated", "success");
+                    setPermUser(null);
+                  } catch (err) {
+                    store.pushToast((err as Error).message, "error");
+                  }
+                }}
+                className="rounded-lg bg-[#6258D9] px-4 py-2 font-medium text-white"
+              >
+                Save Permissions
+              </button>
+            </div>
+          </div>
+        )}
       </Dialog>
     </div>
   );

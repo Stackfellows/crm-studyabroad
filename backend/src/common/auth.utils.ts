@@ -21,9 +21,12 @@ export const PERMISSIONS_KEY = "permissions";
 
 export interface AuthUser {
   staffId: string;
+  studentId?: string;
+  userType?: "staff" | "student";
   organizationId: string;
   branchId: string;
   roleId: string;
+  customPermissions?: string[];
   email: string;
   fullName: string;
 }
@@ -117,7 +120,7 @@ export class PermissionsGuard implements CanActivate {
 
     const req = context.switchToHttp().getRequest<AuthedRequest>();
     if (!req.user) throw new UnauthorizedException("Authentication required");
-    if (!hasAnyPermission(req.user.roleId, required)) {
+    if (!hasAnyPermission(req.user.roleId, required, req.user.customPermissions ?? [])) {
       throw new ForbiddenException("Insufficient permissions for this action");
     }
     return true;

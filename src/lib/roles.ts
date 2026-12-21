@@ -90,6 +90,14 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     defaultStaffId: "stf-8",
     permissions: ["tasks", "attendance", "lms_learn"],
   },
+  student: {
+    id: "student",
+    label: "Student",
+    description: "Student self-service portal for documents, applications, fees, LMS, and IELTS mock tests.",
+    landingRoute: "/student-portal",
+    defaultStaffId: "stu-1",
+    permissions: ["student_portal", "lms_learn"],
+  },
 };
 
 export const ROLE_LIST: RoleDefinition[] = Object.values(ROLES);

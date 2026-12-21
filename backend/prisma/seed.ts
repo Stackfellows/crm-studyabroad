@@ -641,6 +641,308 @@ export async function seedDatabase(client: PrismaClient = prisma) {
     });
   }
 
+  const ieltsTests = [
+    {
+      id: "ielts-1",
+      branchId: "br-london",
+      title: "IELTS Academic Full Mock Test — Set A",
+      moduleType: "Academic",
+      description: "Complete 4-skill Academic mock exam covering Listening, Reading, Writing Task 2, and Speaking Part 2.",
+      durationMinutes: 60,
+      createdById: "stf-1",
+      sections: [
+        {
+          id: "isec-1",
+          skill: "Listening",
+          title: "Section 1: University Accommodation Enquiry",
+          instructions: "Read the dialogue transcript / briefing and answer questions 1–3.",
+          passageOrPrompt:
+            "Transcript Excerpt: Receptionist: 'Good morning, Oakwood Halls. Rent is £185 per week including heating and Wi-Fi. The refundable deposit is £400, and quiet study hours begin at 10:00 PM.' Student: 'Great, I am arriving on September 14th for my Computer Science MSc.'",
+          durationMinutes: 15,
+          orderIndex: 0,
+          questions: [
+            {
+              id: "iq-1",
+              questionType: "FillBlank",
+              prompt: "What is the weekly rent in pounds (number only)?",
+              options: [],
+              correctAnswer: "185",
+              orderIndex: 0,
+            },
+            {
+              id: "iq-2",
+              questionType: "MCQ",
+              prompt: "Which utility is explicitly included in the rent?",
+              options: ["Laundry", "Heating and Wi-Fi", "Meal plan", "Parking"],
+              correctAnswer: "Heating and Wi-Fi",
+              orderIndex: 1,
+            },
+            {
+              id: "iq-3",
+              questionType: "FillBlank",
+              prompt: "What is the refundable deposit amount in pounds (number only)?",
+              options: [],
+              correctAnswer: "400",
+              orderIndex: 2,
+            },
+          ],
+        },
+        {
+          id: "isec-2",
+          skill: "Reading",
+          title: "Academic Passage: Urban Microclimates",
+          instructions: "Read the passage carefully and answer True / False / Not Given or MCQ.",
+          passageOrPrompt:
+            "Cities consistently record higher nighttime temperatures than surrounding rural areas, a phenomenon known as the Urban Heat Island (UHI) effect. Concrete and asphalt absorb solar radiation throughout the day and release it slowly after sunset. Recent studies across 18 European municipalities found that increasing street-tree canopy cover by 15% lowered peak summer surface temperatures by up to 2.4°C, while reflective cool-roof coatings reduced building cooling energy demand by 12%.",
+          durationMinutes: 20,
+          orderIndex: 1,
+          questions: [
+            {
+              id: "iq-4",
+              questionType: "TrueFalseNotGiven",
+              prompt: "Concrete releases absorbed solar heat rapidly before sunset.",
+              options: ["True", "False", "Not Given"],
+              correctAnswer: "False",
+              orderIndex: 0,
+            },
+            {
+              id: "iq-5",
+              questionType: "TrueFalseNotGiven",
+              prompt: "A 15% rise in tree canopy reduced peak summer surface temperatures by up to 2.4°C.",
+              options: ["True", "False", "Not Given"],
+              correctAnswer: "True",
+              orderIndex: 1,
+            },
+            {
+              id: "iq-6",
+              questionType: "TrueFalseNotGiven",
+              prompt: "Cool-roof coatings are legally mandatory in all 18 European municipalities.",
+              options: ["True", "False", "Not Given"],
+              correctAnswer: "Not Given",
+              orderIndex: 2,
+            },
+          ],
+        },
+        {
+          id: "isec-3",
+          skill: "Writing",
+          title: "Writing Task 2: University Access & Remote Learning",
+          instructions: "Write at least 250 words. Give reasons for your answer and include relevant examples.",
+          passageOrPrompt:
+            "Some universities now offer full undergraduate degrees online at lower tuition fees than on-campus programs. Do the advantages of online higher education outweigh the disadvantages?",
+          durationMinutes: 20,
+          orderIndex: 2,
+          questions: [
+            {
+              id: "iq-7",
+              questionType: "Essay",
+              prompt: "Write your Task 2 essay response below:",
+              options: [],
+              correctAnswer: null,
+              orderIndex: 0,
+            },
+          ],
+        },
+        {
+          id: "isec-4",
+          skill: "Speaking",
+          title: "Speaking Part 2: Cue Card Preparation",
+          instructions: "Prepare speaking notes covering all bullet points (1–2 minute response).",
+          passageOrPrompt:
+            "Describe a skill you learned outside school or university that helped you in your career or studies. You should say: what the skill was, how you learned it, why it was challenging, and explain how it benefited you.",
+          durationMinutes: 5,
+          orderIndex: 3,
+          questions: [
+            {
+              id: "iq-8",
+              questionType: "SpeakingPrompt",
+              prompt: "Enter your structured speaking notes / transcript summary:",
+              options: [],
+              correctAnswer: null,
+              orderIndex: 0,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "ielts-2",
+      branchId: "br-lahore",
+      title: "IELTS Express Diagnostic (Listening & Reading)",
+      moduleType: "General Training",
+      description: "Fast 20-minute auto-graded diagnostic test for initial student intake counselling.",
+      durationMinutes: 20,
+      createdById: "stf-1",
+      sections: [
+        {
+          id: "isec-5",
+          skill: "Listening",
+          title: "Orientation Briefing",
+          instructions: "Answer the listening comprehension questions.",
+          passageOrPrompt:
+            "Audio Summary: All international students must register with the campus health clinic within 7 days of arrival and bring their passport and CAS letter.",
+          durationMinutes: 10,
+          orderIndex: 0,
+          questions: [
+            {
+              id: "iq-9",
+              questionType: "FillBlank",
+              prompt: "Within how many days must students register with the health clinic (number only)?",
+              options: [],
+              correctAnswer: "7",
+              orderIndex: 0,
+            },
+            {
+              id: "iq-10",
+              questionType: "MCQ",
+              prompt: "Which two documents are required at registration?",
+              options: ["Passport and CAS letter", "Driving license and bank card", "Utility bill and CV", "Offer letter only"],
+              correctAnswer: "Passport and CAS letter",
+              orderIndex: 1,
+            },
+          ],
+        },
+        {
+          id: "isec-6",
+          skill: "Reading",
+          title: "Workplace & Visa Compliance Notice",
+          instructions: "Read the notice and answer the questions.",
+          passageOrPrompt:
+            "Student visa holders enrolled in full-time degree programs may work up to 20 hours per week during academic term time and full-time during official university vacations.",
+          durationMinutes: 10,
+          orderIndex: 1,
+          questions: [
+            {
+              id: "iq-11",
+              questionType: "FillBlank",
+              prompt: "Maximum weekly work hours permitted during academic term time (number only)?",
+              options: [],
+              correctAnswer: "20",
+              orderIndex: 0,
+            },
+            {
+              id: "iq-12",
+              questionType: "TrueFalseNotGiven",
+              prompt: "Students can work full-time during official university vacations.",
+              options: ["True", "False", "Not Given"],
+              correctAnswer: "True",
+              orderIndex: 1,
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  for (const t of ieltsTests) {
+    await client.ieltsMockTest.upsert({
+      where: { id: t.id },
+      update: {},
+      create: {
+        id: t.id,
+        organizationId: ORG_ID,
+        branchId: t.branchId,
+        title: t.title,
+        moduleType: t.moduleType,
+        description: t.description,
+        durationMinutes: t.durationMinutes,
+        createdById: t.createdById,
+        sections: {
+          create: t.sections.map((s) => ({
+            id: s.id,
+            skill: s.skill,
+            title: s.title,
+            instructions: s.instructions,
+            passageOrPrompt: s.passageOrPrompt,
+            durationMinutes: s.durationMinutes,
+            orderIndex: s.orderIndex,
+            questions: { create: s.questions },
+          })),
+        },
+      },
+    });
+  }
+
+  const ieltsAttempts = [
+    {
+      id: "iatt-1",
+      organizationId: ORG_ID,
+      branchId: "br-london",
+      testId: "ielts-1",
+      studentId: "stu-1",
+      takenByStaffId: "stf-1",
+      status: "Graded",
+      answers: { "iq-1": "185", "iq-2": "Heating and Wi-Fi", "iq-3": "400", "iq-4": "False", "iq-5": "True", "iq-6": "Not Given" },
+      listeningBand: 8.0,
+      readingBand: 7.5,
+      writingBand: 7.0,
+      speakingBand: 7.5,
+      overallBand: 7.5,
+      examinerFeedback: "Strong cohesion in Task 2 and accurate Listening detail recall.",
+      submittedAt: new Date(),
+      gradedAt: new Date(),
+    },
+    {
+      id: "iatt-2",
+      organizationId: ORG_ID,
+      branchId: "br-lahore",
+      testId: "ielts-2",
+      studentId: "stu-4",
+      takenByStaffId: "stf-4",
+      status: "Graded",
+      answers: { "iq-9": "7", "iq-10": "Passport and CAS letter", "iq-11": "20", "iq-12": "True" },
+      listeningBand: 7.5,
+      readingBand: 8.0,
+      overallBand: 8.0,
+      examinerFeedback: "Auto-graded diagnostic completed.",
+      submittedAt: new Date(),
+      gradedAt: new Date(),
+    },
+  ];
+  for (const a of ieltsAttempts) {
+    await client.ieltsAttempt.upsert({
+      where: { id: a.id },
+      update: {},
+      create: a,
+    });
+  }
+
+  // Enable Student Portal login for stu-1 (amina.patel@student.demo / Password123!)
+  await client.student.updateMany({
+    where: { id: "stu-1" },
+    data: { portalEnabled: true, passwordHash: hashPassword(DEMO_PASSWORD) },
+  });
+
+  await client.leaveRequest.upsert({
+    where: { id: "lv-1" },
+    update: {},
+    create: {
+      id: "lv-1",
+      organizationId: ORG_ID,
+      branchId: "br-lahore",
+      staffId: "stf-4",
+      leaveType: "Annual",
+      startDate: isoDayOffset(3),
+      endDate: isoDayOffset(5),
+      reason: "Family travel",
+      status: "Pending",
+    },
+  });
+
+  await client.employeeDocument.upsert({
+    where: { id: "edoc-1" },
+    update: {},
+    create: {
+      id: "edoc-1",
+      organizationId: ORG_ID,
+      staffId: "stf-4",
+      title: "Employment Contract 2026",
+      docType: "Contract",
+      fileName: "Rohan_Mehta_Contract.pdf",
+      status: "Verified",
+    },
+  });
+
   console.log(`Seeded EduPath CRM database (default staff password: ${DEMO_PASSWORD})`);
 }
 
