@@ -1,6 +1,8 @@
+import * as crypto from "node:crypto";
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   Module,
@@ -10,6 +12,7 @@ import {
   Query,
   Res,
 } from "@nestjs/common";
+import { EmailService } from "../notifications/email.module";
 import { ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import PDFDocument from "pdfkit";
@@ -35,7 +38,7 @@ const recordPaymentSchema = z.object({
 
 const createExpenseSchema = z.object({
   title: z.string().min(2),
-  category: z.enum(["Rent & Utilities", "Marketing", "Software", "Travel", "Office Supplies"]),
+  category: z.enum(["Rent & Utilities", "Marketing", "Software", "Travel", "Office Supplies", "Payroll"]),
   amount: z.number().int().positive(),
   date: z.string().min(4),
   branchId: z.string().optional(),
@@ -48,6 +51,7 @@ export class FinanceController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly jobs: JobsService,
+    private readonly email: EmailService,
   ) {}
 
   @Get("finance/agreements")
@@ -88,11 +92,21 @@ export class FinanceController {
       );
     }
 
-    const count = await this.prisma.payment.count({ where: { organizationId: user.organizationId } });
     const dayStamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const reference = `RCPT-${dayStamp}-${String(10001 + count)}`;
+    const reference = `RCPT-${dayStamp}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
     const payment = await this.prisma.$transaction(async (tx) => {
+      // Lock installment row to prevent parallel overpayment or lost updates
+      const locked = await tx.$queryRaw<Array<{ id: string; amount: number; paidAmount: number }>>`
+        SELECT id, amount, "paidAmount" FROM "Installment" WHERE id = ${inst.id} FOR UPDATE
+      `;
+      const row = locked[0];
+      if (!row) throw new NotFoundException("Installment not found");
+      const rem = row.amount - row.paidAmount;
+      if (data.amount > rem) {
+        throw new BadRequestException(`Overpayment blocked: remaining balance is ${agr.currency} ${rem}.`);
+      }
+
       const created = await tx.payment.create({
         data: {
           organizationId: user.organizationId,
@@ -106,20 +120,37 @@ export class FinanceController {
           receivedById: user.staffId,
         },
       });
-      const nextPaid = inst.paidAmount + data.amount;
+      const nextPaid = row.paidAmount + data.amount;
       await tx.installment.update({
         where: { id: inst.id },
         data: {
           paidAmount: nextPaid,
-          status: nextPaid >= inst.amount ? "Paid" : "Partially Paid",
+          status: nextPaid >= row.amount ? "Paid" : "Partially Paid",
         },
+      });
+      const totalAgg = await tx.payment.aggregate({
+        where: { agreementId: agr.id },
+        _sum: { amount: true },
       });
       await tx.feeAgreement.update({
         where: { id: agr.id },
-        data: { paidAmount: agr.paidAmount + data.amount },
+        data: { paidAmount: totalAgg._sum.amount ?? 0 },
       });
       return created;
     });
+
+    const student = await this.prisma.student.findUnique({ where: { id: agr.studentId } });
+    if (student) {
+      await this.audit.notify({
+        organizationId: user.organizationId,
+        audience: "student",
+        targetStudentId: student.id,
+        category: "Finance",
+        title: `Payment receipt: ${payment.reference}`,
+        message: `${agr.currency} ${data.amount} received via ${data.method}.`,
+        link: "/student-portal",
+      });
+    }
 
     await this.audit.log({
       organizationId: user.organizationId,
@@ -229,33 +260,102 @@ export class FinanceController {
       entityLabel: `${updated.staffId} (${updated.month})`,
       detail: `Net: ${updated.netPreview} · ${payslipNumber}`,
     });
+    const staff = await this.prisma.staffMember.findUnique({ where: { id: existing.staffId } });
+    if (staff) {
+      await this.email.sendEventEmail({
+        organizationId: user.organizationId,
+        eventType: "autoPayroll",
+        toEmail: staff.email,
+        subject: `Payslip Approved · ${updated.month}`,
+        html: `<p>Hi ${staff.fullName}, your payroll (${payslipNumber}) for ${updated.month} has been approved: <strong>${updated.netPreview}</strong>.</p>`,
+        category: "Payroll",
+      });
+    }
     return updated;
+  }
+
+  @Post("finance/payments/:id/void")
+  @RequirePermissions("finance", "super_admin")
+  async voidPayment(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body() body: { reason?: string }) {
+    const reason = (body?.reason ?? "").trim() || "Voided by finance admin";
+    const payment = await this.prisma.payment.findFirst({ where: { id, ...branchWhere(user) } });
+    if (!payment) throw new NotFoundException("Payment not found");
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.payment.delete({ where: { id: payment.id } });
+      const instAgg = await tx.payment.aggregate({
+        where: { installmentId: payment.installmentId },
+        _sum: { amount: true },
+      });
+      const inst = await tx.installment.findUniqueOrThrow({ where: { id: payment.installmentId } });
+      const instPaid = instAgg._sum.amount ?? 0;
+      await tx.installment.update({
+        where: { id: inst.id },
+        data: {
+          paidAmount: instPaid,
+          status: instPaid >= inst.amount ? "Paid" : instPaid > 0 ? "Partially Paid" : "Due",
+        },
+      });
+      const agrAgg = await tx.payment.aggregate({
+        where: { agreementId: payment.agreementId },
+        _sum: { amount: true },
+      });
+      await tx.feeAgreement.update({
+        where: { id: payment.agreementId },
+        data: { paidAmount: agrAgg._sum.amount ?? 0 },
+      });
+    });
+
+    await this.audit.log({
+      organizationId: user.organizationId,
+      actorId: user.staffId,
+      action: "Voided payment",
+      entityType: "Payment",
+      entityLabel: payment.reference,
+      detail: reason,
+    });
+    return { ok: true, voidedReference: payment.reference };
   }
 
   @Post("payroll/calculate")
   @RequirePermissions("payroll", "super_admin", "hr_ops")
   async calculatePayroll(@CurrentUser() user: AuthUser, @Query("month") month?: string) {
     const targetMonth = month || new Date().toISOString().slice(0, 7);
+    const monthStart = new Date(`${targetMonth}-01T00:00:00.000Z`);
+    const monthEnd = new Date(monthStart);
+    monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1);
+
     const rows = await this.prisma.payrollRow.findMany({ where: branchWhere(user) });
     let updatedCount = 0;
 
     for (const row of rows) {
       if (row.status === "Approved Preview") continue;
-      const [tasks, sessions] = await Promise.all([
-        this.prisma.task.findMany({
-          where: { organizationId: user.organizationId, assigneeId: row.staffId, status: "Done" },
-          select: { loggedMinutes: true },
+      const [approvedEntries, sessions] = await Promise.all([
+        this.prisma.taskTimeEntry.findMany({
+          where: {
+            organizationId: user.organizationId,
+            staffId: row.staffId,
+            status: "Approved",
+            createdAt: { gte: monthStart, lt: monthEnd },
+          },
+          select: { minutes: true },
         }),
         this.prisma.attendanceSession.findMany({
-          where: { organizationId: user.organizationId, staffId: row.staffId, status: { in: ["Checked In", "Checked Out"] } },
+          where: {
+            organizationId: user.organizationId,
+            staffId: row.staffId,
+            date: { startsWith: targetMonth },
+            status: { in: ["Checked In", "Checked Out"] },
+          },
         }),
       ]);
-      const verifiedTaskMinutes = tasks.reduce((acc, t) => acc + t.loggedMinutes, 0);
-      const shiftHours = sessions.length * 8;
+      const verifiedTaskMinutes = approvedEntries.reduce((acc, t) => acc + t.minutes, 0);
+      const shiftHours = Number(sessions.reduce((acc, s) => acc + (s.workedHours || 8), 0).toFixed(1));
+      const lateDeduction = sessions.reduce((acc, s) => acc + Math.floor((s.lateMinutes || 0) / 15) * 5, 0);
       const taskBonus = Math.min(250, Math.floor(verifiedTaskMinutes / 60) * 5);
       const netPreview = Math.max(
         0,
-        row.baseSalary + row.allowances + row.bonus + row.commission + taskBonus - row.deductions - row.advance,
+        row.baseSalary + row.allowances + row.bonus + row.commission + taskBonus - row.deductions - row.advance - lateDeduction,
       );
       await this.prisma.payrollRow.update({
         where: { id: row.id },
@@ -265,6 +365,38 @@ export class FinanceController {
     }
 
     return { ok: true, month: targetMonth, updatedCount };
+  }
+
+  @Post("payroll/:id/correct")
+  @RequirePermissions("payroll", "super_admin")
+  async correctPayroll(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Body() body: { bonus?: number; deductions?: number; reason?: string },
+  ) {
+    const row = await this.prisma.payrollRow.findFirst({ where: { id, ...branchWhere(user) } });
+    if (!row) throw new NotFoundException("Payroll row not found");
+    if (row.status === "Approved Preview") {
+      throw new ConflictException("Approved payroll row is locked");
+    }
+    const reason = (body?.reason ?? "").trim();
+    if (!reason) throw new BadRequestException("Manual correction requires a reason");
+    const bonus = typeof body.bonus === "number" ? body.bonus : row.bonus;
+    const deductions = typeof body.deductions === "number" ? body.deductions : row.deductions;
+    const netPreview = Math.max(0, row.baseSalary + row.allowances + bonus + row.commission - deductions - row.advance);
+    const updated = await this.prisma.payrollRow.update({
+      where: { id },
+      data: { bonus, deductions, netPreview },
+    });
+    await this.audit.log({
+      organizationId: user.organizationId,
+      actorId: user.staffId,
+      action: "Manual payroll correction",
+      entityType: "Payroll",
+      entityLabel: `${row.staffId} (${row.month})`,
+      detail: reason,
+    });
+    return updated;
   }
 
   @Get("finance/cash-summary")

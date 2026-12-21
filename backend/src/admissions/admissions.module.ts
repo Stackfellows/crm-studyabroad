@@ -15,6 +15,7 @@ import { ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { PrismaService } from "../prisma/prisma.module";
 import { AuditService } from "../common/common.module";
+import { EmailService } from "../notifications/email.module";
 import { AuthUser, CurrentUser, RequirePermissions, branchWhere, parseBody } from "../common/auth.utils";
 
 const GATED_APP_STATUSES = [
@@ -60,6 +61,7 @@ export class AdmissionsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly email: EmailService,
   ) {}
 
   @Get("applications")
@@ -139,6 +141,26 @@ export class AdmissionsController {
       entityLabel: updated.programName,
       detail: `${app.status} → ${data.status}`,
     });
+    const stu = await this.prisma.student.findUnique({ where: { id: app.studentId } });
+    if (stu) {
+      await this.audit.notify({
+        organizationId: user.organizationId,
+        audience: "student",
+        targetStudentId: stu.id,
+        category: "Application",
+        title: `Application ${data.status}`,
+        message: `${updated.programName} moved to ${data.status}.`,
+        link: "/student-portal",
+      });
+      await this.email.sendEventEmail({
+        organizationId: user.organizationId,
+        eventType: "autoApplication",
+        toEmail: stu.email,
+        subject: `Application Update: ${updated.programName}`,
+        html: `<p>Hi ${stu.fullName}, your application for <strong>${updated.programName}</strong> is now <strong>${data.status}</strong>.</p>`,
+        category: "Application",
+      });
+    }
     return updated;
   }
 

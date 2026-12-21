@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Plus } from "lucide-react";
+import { formatMoney } from "@/lib/format";
 import { useDemoStore } from "@/store/demo-store";
 import { Dialog, PageHeader, StatusBadge } from "@/components/ui/primitives";
 import type { Expense } from "@/types/domain";
@@ -20,7 +21,7 @@ export default function ExpensesPage() {
     <div>
       <PageHeader
         title="Office Expenses"
-        subtitle="Record and review branch operating expenses (sample demo ledger)"
+        subtitle="Record and review branch operating expenses"
         breadcrumbs={["Finance", "Expenses"]}
         actions={
           <button
@@ -51,7 +52,7 @@ export default function ExpensesPage() {
                 <td className="px-4 py-3 font-semibold text-[#182033]">{exp.title}</td>
                 <td className="px-4 py-3">{exp.category}</td>
                 <td className="px-4 py-3 tabular-nums text-[#778096]">{exp.date}</td>
-                <td className="px-4 py-3 font-semibold tabular-nums">£{exp.amount.toLocaleString()}</td>
+                <td className="px-4 py-3 font-semibold tabular-nums">{formatMoney(exp.amount, store.organization.currency)}</td>
                 <td className="px-4 py-3">
                   <StatusBadge label={exp.status} />
                 </td>
@@ -61,7 +62,7 @@ export default function ExpensesPage() {
         </table>
       </div>
 
-      <Dialog open={open} onClose={() => setOpen(false)} title="Record Demo Expense">
+      <Dialog open={open} onClose={() => setOpen(false)} title="Record Expense">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -99,6 +100,7 @@ export default function ExpensesPage() {
                 <option value="Software">Software</option>
                 <option value="Travel">Travel</option>
                 <option value="Office Supplies">Office Supplies</option>
+                <option value="Payroll">Payroll</option>
               </select>
             </div>
             <div>

@@ -118,7 +118,6 @@ export default function IeltsPage() {
       setLoading(false);
       return;
     }
-    setLoading(true);
     try {
       const qs = store.activeBranchId !== "all" ? `?branchId=${encodeURIComponent(store.activeBranchId)}` : "";
       const [tRes, aRes] = await Promise.all([
@@ -135,8 +134,28 @@ export default function IeltsPage() {
   }, [store.activeBranchId]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let active = true;
+    if (!IS_API_MODE) return;
+    const qs = store.activeBranchId !== "all" ? `?branchId=${encodeURIComponent(store.activeBranchId)}` : "";
+    void Promise.all([
+      apiJson<IeltsMockTest[]>(`/api/v1/ielts/tests${qs}`),
+      apiJson<IeltsAttempt[]>(`/api/v1/ielts/attempts${qs}`),
+    ])
+      .then(([tRes, aRes]) => {
+        if (!active) return;
+        setTests(tRes);
+        setAttempts(aRes);
+      })
+      .catch((err) => {
+        if (active) store.pushToast((err as Error).message, "error");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [store.activeBranchId]);
 
   const handleStartTest = async (testId: string) => {
     try {

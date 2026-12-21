@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Wallet, CreditCard, Receipt, TrendingUp, Landmark } from "lucide-react";
 import { apiJson, IS_API_MODE } from "@/lib/api-client";
+import { formatMoney } from "@/lib/format";
 import {
   BarChart,
   Bar,
@@ -71,25 +72,25 @@ export default function FinanceOverviewPage() {
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           label="Contracted Fees"
-          value={`£${totalContracted.toLocaleString()}`}
+          value={formatMoney(totalContracted, store.organization.currency)}
           icon={Wallet}
           tone="accent"
         />
         <KpiCard
-          label="Collected (Demo)"
-          value={`£${totalCollected.toLocaleString()}`}
+          label="Collected"
+          value={formatMoney(totalCollected, store.organization.currency)}
           icon={TrendingUp}
           tone="teal"
         />
         <KpiCard
           label="Outstanding Balance"
-          value={`£${totalOutstanding.toLocaleString()}`}
+          value={formatMoney(totalOutstanding, store.organization.currency)}
           icon={CreditCard}
           tone="amber"
         />
         <KpiCard
           label="Recorded Expenses"
-          value={`£${totalExpenses.toLocaleString()}`}
+          value={formatMoney(totalExpenses, store.organization.currency)}
           icon={Receipt}
           tone="danger"
         />

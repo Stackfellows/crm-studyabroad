@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Search, FileCheck2 } from "lucide-react";
+import { Search, FileCheck2, ExternalLink } from "lucide-react";
+import { apiJson, IS_API_MODE } from "@/lib/api-client";
 import { useDemoStore } from "@/store/demo-store";
 import { Drawer, PageHeader, StatusBadge } from "@/components/ui/primitives";
 import type { DocumentStatus } from "@/types/domain";
@@ -167,6 +168,25 @@ export default function StudentsPage() {
                         {doc.required && <span className="text-[10px] text-[#D95757]">*Required</span>}
                       </p>
                       <p className="text-[11px] text-[#778096]">Updated {doc.updatedAt}</p>
+                      {doc.fileKey && IS_API_MODE && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await apiJson<{ url: string }>(
+                                `/api/v1/lms/files/url?key=${encodeURIComponent(doc.fileKey!)}`
+                              );
+                              window.open(res.url, "_blank", "noopener,noreferrer");
+                            } catch (err) {
+                              store.pushToast((err as Error).message, "error");
+                            }
+                          }}
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#6258D9] hover:underline"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          View Uploaded File
+                        </button>
+                      )}
                     </div>
                     <select
                       value={doc.status}

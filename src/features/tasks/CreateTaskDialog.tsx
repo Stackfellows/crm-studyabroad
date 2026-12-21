@@ -7,14 +7,14 @@ import type { Priority, Task } from "@/types/domain";
 
 export function CreateTaskDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const store = useDemoStore();
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     title: "",
     description: "",
     type: "Follow-up" as Task["type"],
     priority: "High" as Priority,
     assigneeId: "stf-4",
     dueAt: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
-  });
+  }));
 
   return (
     <Dialog open={open} onClose={onClose} title="Create Staff Task">

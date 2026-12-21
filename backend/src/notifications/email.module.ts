@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Global, Injectable, Module, Post, Put } from "@nestjs/common";
+import { Body, Controller, Get, Global, Injectable, Module, Param, Post, Put } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import nodemailer from "nodemailer";
 import { z } from "zod";
@@ -16,6 +16,8 @@ const emailConfigSchema = z.object({
   autoFollowUp: z.boolean().default(true),
   autoApplication: z.boolean().default(true),
   autoPayroll: z.boolean().default(true),
+  autoLeave: z.boolean().default(true),
+  autoLms: z.boolean().default(true),
 });
 
 const sendTestSchema = z.object({
@@ -27,6 +29,29 @@ const sendTestSchema = z.object({
 @Injectable()
 export class EmailService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async sendEventEmail(params: {
+    organizationId: string;
+    eventType: "autoFollowUp" | "autoApplication" | "autoPayroll" | "autoLeave" | "autoLms";
+    toEmail: string;
+    subject: string;
+    html: string;
+    category: string;
+  }) {
+    const cfg = await this.prisma.emailSetting.findUnique({
+      where: { organizationId: params.organizationId },
+    });
+    if (cfg && cfg[params.eventType] === false) {
+      return null;
+    }
+    return this.sendEmail({
+      organizationId: params.organizationId,
+      toEmail: params.toEmail,
+      subject: params.subject,
+      html: params.html,
+      category: params.category,
+    });
+  }
 
   async sendEmail(params: {
     organizationId: string;
@@ -113,6 +138,8 @@ export class EmailController {
         autoFollowUp: true,
         autoApplication: true,
         autoPayroll: true,
+        autoLeave: true,
+        autoLms: true,
       };
     }
     const { smtpPass, ...rest } = cfg;
@@ -141,6 +168,8 @@ export class EmailController {
         autoFollowUp: data.autoFollowUp,
         autoApplication: data.autoApplication,
         autoPayroll: data.autoPayroll,
+        autoLeave: data.autoLeave,
+        autoLms: data.autoLms,
       },
       create: {
         organizationId: user.organizationId,
@@ -153,6 +182,8 @@ export class EmailController {
         autoFollowUp: data.autoFollowUp,
         autoApplication: data.autoApplication,
         autoPayroll: data.autoPayroll,
+        autoLeave: data.autoLeave,
+        autoLms: data.autoLms,
       },
     });
     const { smtpPass: _hidden, ...rest } = saved;
@@ -179,6 +210,22 @@ export class EmailController {
       subject: data.subject ?? "EduPath CRM SMTP Test",
       html: `<p>${data.body ?? "This is a test notification from EduPath CRM."}</p>`,
       category: "Test",
+    });
+  }
+
+  @Post("logs/:id/resend")
+  @RequirePermissions("super_admin")
+  async resend(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    const log = await this.prisma.emailLog.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!log) return { ok: false };
+    return this.email.sendEmail({
+      organizationId: user.organizationId,
+      toEmail: log.toEmail,
+      subject: log.subject,
+      html: `<p>Resent notification (${log.category}).</p>`,
+      category: log.category,
     });
   }
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Papa from "papaparse";
 import { Plus, Search, UserPlus, AlertTriangle, Upload, Users } from "lucide-react";
 import { apiJson, IS_API_MODE } from "@/lib/api-client";
 import { useDemoStore } from "@/store/demo-store";
@@ -49,27 +50,22 @@ export default function LeadsPage() {
 
   async function handleCsvImport(e: React.FormEvent) {
     e.preventDefault();
-    const lines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    if (lines.length < 2) {
+    const parsed = Papa.parse<Record<string, string>>(csvText.trim(), {
+      header: true,
+      skipEmptyLines: true,
+    });
+    if (!parsed.data || parsed.data.length === 0) {
       store.pushToast("Provide a header row and at least one lead row", "error");
       return;
     }
-    const headers = lines[0].split(",").map((h) => h.trim());
-    const rows = lines.slice(1).map((line) => {
-      const cols = line.split(",").map((c) => c.trim());
-      const obj: Record<string, string> = {};
-      headers.forEach((h, i) => {
-        obj[h] = cols[i] ?? "";
-      });
-      return {
-        fullName: obj.fullName || "Imported Lead",
-        phone: obj.phone || "+44 7700 000000",
-        email: obj.email || `lead.${Date.now()}@example.com`,
-        destinationCountry: obj.destinationCountry || "United Kingdom",
-        studyLevel: (obj.studyLevel as "Undergraduate" | "Postgraduate" | "Foundation" | "Diploma") || "Postgraduate",
-        intake: obj.intake || "Sep 2027",
-      };
-    });
+    const rows = parsed.data.map((obj) => ({
+      fullName: (obj.fullName || obj.name || "Imported Lead").trim(),
+      phone: (obj.phone || "+44 7700 000000").trim(),
+      email: (obj.email || `lead.${Date.now()}@example.com`).trim(),
+      destinationCountry: (obj.destinationCountry || "United Kingdom").trim(),
+      studyLevel: ((obj.studyLevel as "Undergraduate" | "Postgraduate" | "Foundation" | "Diploma") || "Postgraduate"),
+      intake: (obj.intake || "Sep 2027").trim(),
+    }));
     try {
       const res = await apiJson<{ created: number; skippedDuplicates: number }>("/api/v1/leads/import", {
         method: "POST",

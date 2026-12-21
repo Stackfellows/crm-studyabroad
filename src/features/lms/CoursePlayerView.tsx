@@ -29,9 +29,8 @@ export function CoursePlayerView({ course }: { course: LmsCourse }) {
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<"overview" | "pdfs" | "quiz">("overview");
   const [openPdf, setOpenPdf] = useState<LmsPdfMaterial | null>(null);
-  const [videoSignedUrl, setVideoSignedUrl] = useState<string | null>(null);
-  const [videoUrlError, setVideoUrlError] = useState<string | null>(null);
-  const [pdfSignedUrl, setPdfSignedUrl] = useState<string | null>(null);
+  const [videoState, setVideoState] = useState<{ key: string; url: string | null; error: string | null } | null>(null);
+  const [pdfState, setPdfState] = useState<{ key: string; url: string | null } | null>(null);
 
   const progress = store.lmsProgress.find(
     (p) => p.courseId === course.id && p.learnerId === store.currentUserId
@@ -42,20 +41,14 @@ export function CoursePlayerView({ course }: { course: LmsCourse }) {
 
   useEffect(() => {
     const key = currentVideo?.fileKey;
-    if (!key || !IS_API_MODE) {
-      setVideoSignedUrl(null);
-      setVideoUrlError(null);
-      return;
-    }
+    if (!key || !IS_API_MODE) return;
     let cancelled = false;
-    setVideoSignedUrl(null);
-    setVideoUrlError(null);
     void apiJson<SignedFileResponse>(`/api/v1/lms/files/url?key=${encodeURIComponent(key)}`)
       .then((res) => {
-        if (!cancelled) setVideoSignedUrl(res.url);
+        if (!cancelled) setVideoState({ key, url: res.url, error: null });
       })
       .catch((err) => {
-        if (!cancelled) setVideoUrlError((err as Error).message);
+        if (!cancelled) setVideoState({ key, url: null, error: (err as Error).message });
       });
     return () => {
       cancelled = true;
@@ -64,23 +57,23 @@ export function CoursePlayerView({ course }: { course: LmsCourse }) {
 
   useEffect(() => {
     const key = openPdf?.fileKey;
-    if (!key || !IS_API_MODE) {
-      setPdfSignedUrl(null);
-      return;
-    }
+    if (!key || !IS_API_MODE) return;
     let cancelled = false;
-    setPdfSignedUrl(null);
     void apiJson<SignedFileResponse>(`/api/v1/lms/files/url?key=${encodeURIComponent(key)}`)
       .then((res) => {
-        if (!cancelled) setPdfSignedUrl(res.url);
+        if (!cancelled) setPdfState({ key, url: res.url });
       })
       .catch(() => {
-        if (!cancelled) setPdfSignedUrl(null);
+        if (!cancelled) setPdfState({ key, url: null });
       });
     return () => {
       cancelled = true;
     };
   }, [openPdf?.fileKey]);
+
+  const videoSignedUrl = currentVideo?.fileKey && videoState?.key === currentVideo.fileKey ? videoState.url : null;
+  const videoUrlError = currentVideo?.fileKey && videoState?.key === currentVideo.fileKey ? videoState.error : null;
+  const pdfSignedUrl = openPdf?.fileKey && pdfState?.key === openPdf.fileKey ? pdfState.url : null;
 
   const isPrivateVideo = Boolean(currentVideo?.fileKey);
 

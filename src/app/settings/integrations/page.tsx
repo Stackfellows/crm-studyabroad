@@ -16,6 +16,8 @@ interface EmailConfig {
   autoFollowUp: boolean;
   autoApplication: boolean;
   autoPayroll: boolean;
+  autoLeave?: boolean;
+  autoLms?: boolean;
 }
 
 interface EmailLogRow {
@@ -195,6 +197,18 @@ export default function IntegrationsSettingsPage() {
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={cfg.autoApplication} onChange={(e) => setCfg({ ...cfg, autoApplication: e.target.checked })} />
                 <span>Application Alerts</span>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={cfg.autoPayroll} onChange={(e) => setCfg({ ...cfg, autoPayroll: e.target.checked })} />
+                <span>Payroll Alerts</span>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={cfg.autoLeave ?? true} onChange={(e) => setCfg({ ...cfg, autoLeave: e.target.checked })} />
+                <span>Leave Alerts</span>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={cfg.autoLms ?? true} onChange={(e) => setCfg({ ...cfg, autoLms: e.target.checked })} />
+                <span>LMS & IELTS Alerts</span>
               </label>
             </div>
             <div className="flex items-center justify-between border-t border-[#E8EAF1] pt-3">
