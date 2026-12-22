@@ -33,7 +33,6 @@ const NAV_REQUIRED_PERMS: Record<string, string[]> = {
   "/finance/fees": ["finance", "reports"],
   "/finance/expenses": ["finance", "reports"],
   "/payroll": ["payroll", "finance", "reports"],
-  "/communications/whatsapp": ["crm", "all"],
   "/notifications": ["notifications", "crm", "admissions", "operations", "finance", "tasks"],
   "/reports": ["reports", "finance", "operations", "crm"],
   "/activity": ["all", "super_admin", "reports", "operations"],
@@ -250,7 +249,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="inline-block h-2 w-2 rounded-full bg-[#168B79]" />
           <span>{IS_API_MODE ? "LIVE API · POSTGRESQL + PG-BOSS" : "DEMO ENVIRONMENT · SAMPLE DATA ONLY"}</span>
           <span className="hidden text-white/60 sm:inline">
-            · Multi-Branch RBAC · LMS Included · WhatsApp Excluded
+            · Multi-Branch RBAC · LMS Included
           </span>
         </div>
         <button

@@ -40,11 +40,6 @@ const INTEGRATIONS = [
     mode: "S3-Compatible · Local Fallback",
     notes: "Stores LMS videos, PDFs, and Student Portal documents using signed URLs.",
   },
-  {
-    name: "WhatsApp Business Cloud API",
-    mode: "Excluded (Demo Preview Only)",
-    notes: "Intentionally excluded from backend automation scope.",
-  },
 ];
 
 export default function IntegrationsSettingsPage() {

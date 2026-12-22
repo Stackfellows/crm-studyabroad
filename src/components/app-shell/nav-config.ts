@@ -16,7 +16,6 @@ import {
   Receipt,
   CreditCard,
   Banknote,
-  MessageSquare,
   Bell,
   BarChart3,
   Activity,
@@ -87,7 +86,6 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Communication",
     items: [
-      { href: "/communications/whatsapp", label: "WhatsApp Preview", icon: MessageSquare },
       { href: "/notifications", label: "Notifications", icon: Bell },
     ],
   },

@@ -228,7 +228,7 @@ export const seedNotifications: AppNotification[] = Array.from({ length: 15 }, (
 
 export const seedActivity: ActivityEvent[] = Array.from({ length: 40 }, (_, idx) => {
   const actor = seedStaff[idx % seedStaff.length];
-  const actions = ["Updated lead follow-up", "Verified student document", "Moved task status", "Recorded demo fee payment", "Logged WhatsApp preview", "Updated application stage", "Checked in at front desk", "Reviewed visa checklist"];
+  const actions = ["Updated lead follow-up", "Verified student document", "Moved task status", "Recorded demo fee payment", "Sent student portal invite", "Updated application stage", "Checked in at front desk", "Reviewed visa checklist"];
   return {
     id: `act-${idx + 1}`,
     organizationId: ORG_ID,
