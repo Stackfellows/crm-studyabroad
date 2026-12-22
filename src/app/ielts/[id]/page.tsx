@@ -96,16 +96,64 @@ export default function IeltsRunnerPage() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
 
+  const [draftRestored, setDraftRestored] = useState(false);
+
   useEffect(() => {
     void apiJson<IeltsMockTest>(`/api/v1/ielts/tests/${testId}`)
-      .then((t) => {
+      .then(async (t) => {
         setTest(t);
-        if (t.sections.length > 0) {
-          setSectionSecondsLeft(t.sections[0].durationMinutes * 60);
+        let restoredSec = t.sections.length > 0 ? t.sections[0].durationMinutes * 60 : 0;
+
+        if (attemptId) {
+          try {
+            const existing = await apiJson<
+              AttemptResult & {
+                answers?: Record<string, string>;
+                speakingAudioKeys?: Record<string, string> | null;
+                deadlineAt?: string | null;
+              }
+            >(`/api/v1/ielts/attempts/${attemptId}`);
+            if (existing.status !== "In Progress") {
+              setResult(existing);
+              setDraftRestored(true);
+              return;
+            }
+            const draftRaw = window.localStorage.getItem(`edupath_ielts_draft_${attemptId}`);
+            const draft = draftRaw ? (JSON.parse(draftRaw) as {
+              answers?: Record<string, string>;
+              speakingAudioKeys?: Record<string, string>;
+              activeSectionIdx?: number;
+              lockedSections?: Record<number, boolean>;
+              sectionDeadlineMs?: number;
+            }) : null;
+
+            const mergedAnswers = { ...(existing.answers ?? {}), ...(draft?.answers ?? {}) };
+            const mergedAudio = { ...(existing.speakingAudioKeys ?? {}), ...(draft?.speakingAudioKeys ?? {}) };
+            if (Object.keys(mergedAnswers).length > 0) setAnswers(mergedAnswers);
+            if (Object.keys(mergedAudio).length > 0) setSpeakingAudioKeys(mergedAudio);
+            if (draft?.lockedSections) setLockedSections(draft.lockedSections);
+
+            const idx = typeof draft?.activeSectionIdx === "number" && draft.activeSectionIdx < t.sections.length
+              ? draft.activeSectionIdx
+              : 0;
+            setActiveSectionIdx(idx);
+
+            const serverRem = existing.deadlineAt
+              ? Math.max(0, Math.floor((new Date(existing.deadlineAt).getTime() - Date.now()) / 1000))
+              : null;
+            const localRem = draft?.sectionDeadlineMs
+              ? Math.max(0, Math.floor((draft.sectionDeadlineMs - Date.now()) / 1000))
+              : (t.sections[idx]?.durationMinutes ?? 30) * 60;
+            restoredSec = serverRem !== null ? Math.min(serverRem, localRem) : localRem;
+          } catch {
+            // Fall back to fresh section timer if attempt fetch fails
+          }
         }
+        setSectionSecondsLeft(restoredSec);
+        setDraftRestored(true);
       })
       .catch((err) => store.pushToast((err as Error).message, "error"));
-  }, [testId]);
+  }, [testId, attemptId]);
 
   const currentSection = test?.sections[activeSectionIdx];
 
@@ -167,6 +215,9 @@ export default function IeltsRunnerPage() {
           ...(Object.keys(speakingAudioKeys).length > 0 ? { speakingAudioKeys } : {}),
         }),
       });
+      if (activeAttemptId) {
+        window.localStorage.removeItem(`edupath_ielts_draft_${activeAttemptId}`);
+      }
       setResult(res);
       store.pushToast(
         res.overallBand ? `Mock test graded: Band ${res.overallBand}` : "Submitted for Writing/Speaking grading",
@@ -179,17 +230,77 @@ export default function IeltsRunnerPage() {
     }
   }, [test, attemptId, answers, speakingAudioKeys, submitting, store]);
 
+  const persistDraft = useCallback(
+    (nextIdx: number, nextLocked: Record<number, boolean>, nextSec: number) => {
+      if (!attemptId || result) return;
+      try {
+        window.localStorage.setItem(
+          `edupath_ielts_draft_${attemptId}`,
+          JSON.stringify({
+            answers,
+            speakingAudioKeys,
+            activeSectionIdx: nextIdx,
+            lockedSections: nextLocked,
+            sectionDeadlineMs: Date.now() + nextSec * 1000,
+          })
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    },
+    [attemptId, result, answers, speakingAudioKeys]
+  );
+
+  // Auto-save draft locally and to backend while test is In Progress
+  useEffect(() => {
+    if (!started || !attemptId || result || !draftRestored) return;
+    persistDraft(activeSectionIdx, lockedSections, sectionSecondsLeft);
+    const t = window.setTimeout(() => {
+      void apiJson(`/api/v1/ielts/attempts/${attemptId}/draft`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          answers,
+          ...(Object.keys(speakingAudioKeys).length > 0 ? { speakingAudioKeys } : {}),
+        }),
+      }).catch(() => {});
+    }, 2500);
+    return () => window.clearTimeout(t);
+  }, [started, attemptId, result, draftRestored, answers, speakingAudioKeys, activeSectionIdx, lockedSections]);
+
+  // Warn before closing or refreshing tab mid-test
+  useEffect(() => {
+    if (!started || result) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [started, result]);
+
   const lockAndAdvance = useCallback(() => {
     if (!test) return;
-    setLockedSections((prev) => ({ ...prev, [activeSectionIdx]: true }));
+    const nextLocked = { ...lockedSections, [activeSectionIdx]: true };
+    setLockedSections(nextLocked);
+    if (attemptId) {
+      void apiJson(`/api/v1/ielts/attempts/${attemptId}/draft`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          answers,
+          ...(Object.keys(speakingAudioKeys).length > 0 ? { speakingAudioKeys } : {}),
+        }),
+      }).catch(() => {});
+    }
     if (activeSectionIdx < test.sections.length - 1) {
       const nextIdx = activeSectionIdx + 1;
+      const nextSec = test.sections[nextIdx].durationMinutes * 60;
       setActiveSectionIdx(nextIdx);
-      setSectionSecondsLeft(test.sections[nextIdx].durationMinutes * 60);
+      setSectionSecondsLeft(nextSec);
+      persistDraft(nextIdx, nextLocked, nextSec);
     } else {
       void handleSubmit();
     }
-  }, [test, activeSectionIdx, handleSubmit]);
+  }, [test, activeSectionIdx, lockedSections, attemptId, answers, speakingAudioKeys, persistDraft, handleSubmit]);
 
   // Per-section strict countdown timer
   useEffect(() => {

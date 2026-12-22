@@ -23,6 +23,13 @@ import { PrismaService } from "../prisma/prisma.module";
 import { AuditService } from "../common/common.module";
 import { hasAnyPermission } from "../common/roles";
 import { R2StorageService } from "../storage/storage.module";
+import { JOB_QUEUES, JobsService } from "../jobs/jobs.module";
+import {
+  bandToCefr,
+  computeOverallBand,
+  evaluateObjectiveAttempt,
+  roundToHalfBand,
+} from "./ielts.scoring";
 import {
   AuthUser,
   CurrentUser,
@@ -102,81 +109,7 @@ const ieltsUploadSchema = z.object({
   sizeBytes: z.number().int().positive().max(100 * 1024 * 1024),
 });
 
-function roundToHalfBand(raw: number): number {
-  return Math.round(raw * 2) / 2;
-}
-
-// Official British Council / IDP 40-question raw-score-to-band conversion
-function scoreToIeltsBand(
-  correct: number,
-  total: number,
-  skill: "Listening" | "Reading",
-  moduleType: string,
-): number {
-  if (total <= 0) return 0;
-  const scaled40 = Math.round((correct / total) * 40);
-
-  if (skill === "Listening") {
-    if (scaled40 >= 39) return 9.0;
-    if (scaled40 >= 37) return 8.5;
-    if (scaled40 >= 35) return 8.0;
-    if (scaled40 >= 32) return 7.5;
-    if (scaled40 >= 30) return 7.0;
-    if (scaled40 >= 26) return 6.5;
-    if (scaled40 >= 23) return 6.0;
-    if (scaled40 >= 18) return 5.5;
-    if (scaled40 >= 16) return 5.0;
-    if (scaled40 >= 13) return 4.5;
-    if (scaled40 >= 10) return 4.0;
-    return 3.5;
-  }
-
-  if (moduleType === "General Training") {
-    if (scaled40 >= 40) return 9.0;
-    if (scaled40 >= 39) return 8.5;
-    if (scaled40 >= 37) return 8.0;
-    if (scaled40 >= 36) return 7.5;
-    if (scaled40 >= 34) return 7.0;
-    if (scaled40 >= 32) return 6.5;
-    if (scaled40 >= 30) return 6.0;
-    if (scaled40 >= 27) return 5.5;
-    if (scaled40 >= 23) return 5.0;
-    if (scaled40 >= 19) return 4.5;
-    if (scaled40 >= 15) return 4.0;
-    return 3.5;
-  }
-
-  // Academic Reading
-  if (scaled40 >= 39) return 9.0;
-  if (scaled40 >= 37) return 8.5;
-  if (scaled40 >= 35) return 8.0;
-  if (scaled40 >= 33) return 7.5;
-  if (scaled40 >= 30) return 7.0;
-  if (scaled40 >= 27) return 6.5;
-  if (scaled40 >= 23) return 6.0;
-  if (scaled40 >= 19) return 5.5;
-  if (scaled40 >= 15) return 5.0;
-  if (scaled40 >= 13) return 4.5;
-  if (scaled40 >= 10) return 4.0;
-  return 3.5;
-}
-
-function bandToCefr(band: number | null | undefined): string {
-  if (typeof band !== "number") return "Pending";
-  if (band >= 8.5) return "C2";
-  if (band >= 7.0) return "C1";
-  if (band >= 5.5) return "B2";
-  if (band >= 4.0) return "B1";
-  return "A2";
-}
-
-function computeOverallBand(bands: Array<number | null | undefined>): number | null {
-  const valid = bands.filter((b): b is number => typeof b === "number");
-  if (valid.length === 0) return null;
-  const avg = valid.reduce((a, b) => a + b, 0) / valid.length;
-  // Official IELTS rounding: .25 -> .5, .75 -> next whole band
-  return Math.round(avg * 2) / 2;
-}
+// Scoring helpers live in ./ielts.scoring.ts
 
 @ApiTags("ielts")
 @Controller("api/v1/ielts")
@@ -185,6 +118,7 @@ export class IeltsController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly storage: R2StorageService,
+    private readonly jobs: JobsService,
   ) {}
 
   @Get("tests")
@@ -470,7 +404,7 @@ export class IeltsController {
     }
 
     const deadlineAt = new Date(Date.now() + test.durationMinutes * 60_000);
-    return this.prisma.ieltsAttempt.create({
+    const created = await this.prisma.ieltsAttempt.create({
       data: {
         organizationId: user.organizationId,
         branchId: test.branchId,
@@ -482,6 +416,57 @@ export class IeltsController {
         answers: {},
       },
       include: { test: { select: { id: true, title: true, moduleType: true } } },
+    });
+    await this.jobs.enqueue(
+      JOB_QUEUES.IELTS_AUTO_SUBMIT,
+      { attemptId: created.id },
+      { startAfter: new Date(deadlineAt.getTime() + 15_000) },
+    );
+    return created;
+  }
+
+  @Get("attempts/:id")
+  @RequirePermissions("lms_admin", "lms_learn", "student_portal")
+  async getAttempt(@CurrentUser() user: AuthUser, @Param("id") attemptId: string) {
+    const attempt = await this.prisma.ieltsAttempt.findFirst({
+      where: { id: attemptId, ...branchWhere(user) },
+      include: { test: { select: { id: true, title: true, moduleType: true } } },
+    });
+    if (!attempt) throw new NotFoundException("Attempt not found");
+    const isStudent = user.userType === "student" || user.roleId === "student";
+    if (isStudent && attempt.studentId !== (user.studentId ?? user.staffId)) {
+      throw new ForbiddenException("You can only view your own test attempt");
+    }
+    return attempt;
+  }
+
+  @Patch("attempts/:id/draft")
+  @RequirePermissions("lms_admin", "lms_learn", "student_portal")
+  async saveDraft(@CurrentUser() user: AuthUser, @Param("id") attemptId: string, @Body() body: unknown) {
+    const { answers, speakingAudioKeys } = parseBody(submitAttemptSchema, body);
+    const attempt = await this.prisma.ieltsAttempt.findFirst({
+      where: { id: attemptId, organizationId: user.organizationId },
+    });
+    if (!attempt) throw new NotFoundException("Attempt not found");
+    const isOwner =
+      attempt.takenByStaffId === user.staffId ||
+      (user.studentId && attempt.studentId === user.studentId);
+    if (!isOwner) {
+      throw new ForbiddenException("You can only save drafts for your own test attempt");
+    }
+    if (attempt.status !== "In Progress") {
+      throw new BadRequestException("Attempt has already been submitted");
+    }
+    if (attempt.deadlineAt && Date.now() > attempt.deadlineAt.getTime() + 60_000) {
+      throw new BadRequestException("Mock test time limit exceeded");
+    }
+    return this.prisma.ieltsAttempt.update({
+      where: { id: attemptId },
+      data: {
+        answers,
+        ...(speakingAudioKeys ? { speakingAudioKeys } : {}),
+      },
+      select: { id: true, status: true, deadlineAt: true },
     });
   }
 
@@ -513,46 +498,15 @@ export class IeltsController {
       throw new BadRequestException("Mock test time limit exceeded");
     }
 
-    const gradeSkill = (skill: "Listening" | "Reading") => {
-      const qs = attempt.test.sections
-        .filter((s) => s.skill === skill)
-        .flatMap((s) => s.questions)
-        .filter((q) => Boolean(q.correctAnswer));
-      if (qs.length === 0) return { band: null as number | null, correct: 0, total: 0 };
-      const correct = qs.filter((q) => {
-        const expectedList = (q.correctAnswer ?? "")
-          .split("|")
-          .map((item) => item.trim().toLowerCase())
-          .filter(Boolean);
-        const actual = (answers[q.id] ?? "").trim().toLowerCase();
-        return expectedList.length > 0 && expectedList.includes(actual);
-      }).length;
-      return {
-        band: scoreToIeltsBand(correct, qs.length, skill, attempt.test.moduleType),
-        correct,
-        total: qs.length,
-      };
-    };
-
-    const listeningResult = gradeSkill("Listening");
-    const readingResult = gradeSkill("Reading");
-    const listeningBand = listeningResult.band;
-    const readingBand = readingResult.band;
-    const hasSubjective = attempt.test.sections.some((s) => s.skill === "Writing" || s.skill === "Speaking");
-    const overallBand = hasSubjective ? null : computeOverallBand([listeningBand, readingBand]);
-    const status = hasSubjective ? "Submitted" : "Graded";
+    const evalRes = evaluateObjectiveAttempt(attempt.test.sections, attempt.test.moduleType, answers);
+    const { listeningBand, readingBand, overallBand, status, rawScores } = evalRes;
 
     const updated = await this.prisma.ieltsAttempt.update({
       where: { id: attemptId },
       data: {
         answers,
         ...(speakingAudioKeys ? { speakingAudioKeys } : {}),
-        rawScores: {
-          listeningCorrect: listeningResult.correct,
-          listeningTotal: listeningResult.total,
-          readingCorrect: readingResult.correct,
-          readingTotal: readingResult.total,
-        },
+        rawScores,
         listeningBand,
         readingBand,
         overallBand,

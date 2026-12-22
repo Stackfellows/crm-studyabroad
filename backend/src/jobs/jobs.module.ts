@@ -2,6 +2,7 @@ import { Global, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit } fro
 import PgBoss from "pg-boss";
 import { PrismaService } from "../prisma/prisma.module";
 import { AuditService } from "../common/common.module";
+import { evaluateObjectiveAttempt } from "../ielts/ielts.scoring";
 
 export const JOB_QUEUES = {
   EMAIL_SEND: "email.send",
@@ -9,6 +10,7 @@ export const JOB_QUEUES = {
   FINANCE_OVERDUE_SWEEP: "finance.overdue-sweep",
   LEAD_INBOUND: "lead.inbound",
   REPORT_EXPORT: "report.export",
+  IELTS_AUTO_SUBMIT: "ielts.auto-submit",
 } as const;
 
 @Injectable()
@@ -102,6 +104,43 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           entityType: "Report",
           entityLabel: data.report,
           detail: `Processed by pg-boss worker.`,
+        });
+      }
+    });
+
+    await this.boss.work(JOB_QUEUES.IELTS_AUTO_SUBMIT, async (jobs) => {
+      for (const job of jobs) {
+        const data = job.data as { attemptId: string };
+        const attempt = await this.prisma.ieltsAttempt.findUnique({
+          where: { id: data.attemptId },
+          include: {
+            test: { include: { sections: { include: { questions: true } } } },
+          },
+        });
+        if (!attempt || attempt.status !== "In Progress") continue;
+        const answers = (attempt.answers && typeof attempt.answers === "object"
+          ? attempt.answers
+          : {}) as Record<string, string>;
+        const evalRes = evaluateObjectiveAttempt(attempt.test.sections, attempt.test.moduleType, answers);
+        await this.prisma.ieltsAttempt.update({
+          where: { id: attempt.id },
+          data: {
+            rawScores: evalRes.rawScores,
+            listeningBand: evalRes.listeningBand,
+            readingBand: evalRes.readingBand,
+            overallBand: evalRes.overallBand,
+            status: evalRes.status,
+            submittedAt: new Date(),
+            ...(evalRes.status === "Graded" ? { gradedAt: new Date() } : {}),
+          },
+        });
+        await this.audit.log({
+          organizationId: attempt.organizationId,
+          actorId: attempt.takenByStaffId,
+          action: "Auto-submitted expired IELTS mock test",
+          entityType: "IELTS",
+          entityLabel: attempt.test.title,
+          detail: `Status: ${evalRes.status}`,
         });
       }
     });
